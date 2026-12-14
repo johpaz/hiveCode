@@ -1013,7 +1013,9 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hive-agent-core"
-version = "0.1.0"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ccccda7282bf6e0067776f255c77d4a41d51952693ab586ccc6cce4d8a31d6d"
 dependencies = [
  "aes",
  "cbc",
@@ -1048,6 +1050,7 @@ dependencies = [
 name = "hivecode-app"
 version = "0.1.5"
 dependencies = [
+ "base64 0.22.1",
  "hive-agent-core",
  "hivecode-adr",
  "hivecode-config",
@@ -1060,6 +1063,7 @@ dependencies = [
  "hivecode-tools",
  "hivecode-verify",
  "hivecode-workspace",
+ "hivedb-core",
  "reqwest",
  "serde_json",
  "tempfile",
@@ -1180,7 +1184,8 @@ dependencies = [
 [[package]]
 name = "hivedb-core"
 version = "0.7.3"
-source = "git+https://github.com/johpaz/hive-db.git?rev=10fcd921d79872db881914f2e3f45bb3c20ed917#10fcd921d79872db881914f2e3f45bb3c20ed917"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba4b2545c863d9c2c7e0fd5dcc1b56a3fc2cb96ea44e44f53fba520661be5383"
 dependencies = [
  "bincode",
  "dashmap",
@@ -1198,7 +1203,8 @@ dependencies = [
 [[package]]
 name = "hivedb-index"
 version = "0.7.3"
-source = "git+https://github.com/johpaz/hive-db.git?rev=10fcd921d79872db881914f2e3f45bb3c20ed917#10fcd921d79872db881914f2e3f45bb3c20ed917"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cb780ecf7ac0383f660df6e3ca3841d553e3ccaa84ea3a41964fe700621515c"
 dependencies = [
  "bincode",
  "bytemuck",
