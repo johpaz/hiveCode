@@ -1,7 +1,7 @@
 use crate::term::{
-    Color, AMBER, AMBER_BRIGHT, AMBER_DIM, BG_CONFLICT, BG_ELEVATED, BG_MAIN, BG_PANEL, BLUE,
-    CORAL, CYAN, DIM, GREEN, LAVENDER, MINT, ORCHID, PINK, PURPLE, RED, SECONDARY, SKY, SLATE, TEAL, WHITE,
-    YELLOW,
+    AMBER, AMBER_BRIGHT, AMBER_DIM, BG_CONFLICT, BG_ELEVATED, BG_MAIN, BG_PANEL, BLUE, CORAL, CYAN,
+    Color, DIM, GREEN, LAVENDER, MINT, ORCHID, PINK, PURPLE, RED, SECONDARY, SKY, SLATE, TEAL,
+    WHITE, YELLOW,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,20 +146,30 @@ mod tests {
     fn matching_is_case_and_suffix_insensitive() {
         // The roster may append suffixes ("backend_worker"); same role, same colour.
         assert_eq!(Theme::worker("Backend"), Theme::worker("backend_worker"));
-        assert_eq!(Theme::worker("PRODUCT_MANAGER"), Theme::worker("product_manager"));
+        assert_eq!(
+            Theme::worker("PRODUCT_MANAGER"),
+            Theme::worker("product_manager")
+        );
     }
 
     #[test]
     fn roles_that_used_to_collide_now_have_distinct_colours() {
         // product_manager and data_scientist both fell on GREEN before; a
         // reviewer with no entry fell on SECONDARY, which reads as inactive.
-        assert_ne!(Theme::worker("product_manager"), Theme::worker("data_scientist"));
+        assert_ne!(
+            Theme::worker("product_manager"),
+            Theme::worker("data_scientist")
+        );
         assert_ne!(Theme::worker("verifier"), Theme::worker("data_scientist"));
         // spider used to share frontend's cyan and scout shared data's green.
         assert_ne!(Theme::worker("spider"), Theme::worker("frontend"));
         assert_ne!(Theme::worker("scout"), Theme::worker("data_scientist"));
         for role in ["forensic", "librarian", "scout", "spider", "tool"] {
-            assert_ne!(Theme::worker(role), SECONDARY, "{role} cae en texto apagado");
+            assert_ne!(
+                Theme::worker(role),
+                SECONDARY,
+                "{role} cae en texto apagado"
+            );
         }
     }
 
@@ -168,10 +178,24 @@ mod tests {
         // Guards against adding a role without giving it a tone: an unlisted
         // role silently degrades to SECONDARY, which reads as inactive.
         let roles = [
-            "bee", "product_manager", "architecture", "backend", "frontend",
-            "data_scientist", "security", "test", "devops", "verifier",
-            "reviewer", "quality", "forensic", "librarian", "spider", "scout",
-            "tool", "tool_worker",
+            "bee",
+            "product_manager",
+            "architecture",
+            "backend",
+            "frontend",
+            "data_scientist",
+            "security",
+            "test",
+            "devops",
+            "verifier",
+            "reviewer",
+            "quality",
+            "forensic",
+            "librarian",
+            "spider",
+            "scout",
+            "tool",
+            "tool_worker",
         ];
         for role in roles {
             assert_ne!(Theme::worker(role), SECONDARY, "{role} sin color propio");

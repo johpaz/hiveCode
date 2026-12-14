@@ -1,7 +1,13 @@
 use crate::{
     state::{AgentTier, AppState, WorkerStatus, tier_for},
-    term::{Canvas, Rect, Style, AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, BLUE, CYAN, DIM, GREEN, PURPLE, RED, SECONDARY, WHITE, YELLOW},
-    ui::{cell_width, fmt_tokens, render_split_handles, split_panes, truncate_cells, Axis, Constraint, SplitPane},
+    term::{
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, BLUE, CYAN, Canvas, DIM, GREEN,
+        PURPLE, RED, Rect, SECONDARY, Style, WHITE, YELLOW,
+    },
+    ui::{
+        Axis, Constraint, SplitPane, cell_width, fmt_tokens, render_split_handles, split_panes,
+        truncate_cells,
+    },
     widgets::components::{agent_display_name, worker_color},
 };
 
@@ -14,12 +20,17 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
     let split = SplitPane::new(
         Axis::Horizontal,
-        vec![Constraint::Percent(state.panels.code_main_percent), Constraint::Fill(1)],
+        vec![
+            Constraint::Percent(state.panels.code_main_percent),
+            Constraint::Fill(1),
+        ],
     );
     let (cols, handles) = split_panes(area, &split);
     canvas.with_clip(cols[0], |canvas| render_diff_pane(canvas, cols[0], state));
     render_split_handles(canvas, &handles, Axis::Horizontal);
-    canvas.with_clip(cols[1], |canvas| render_workers_pane(canvas, cols[1], state));
+    canvas.with_clip(cols[1], |canvas| {
+        render_workers_pane(canvas, cols[1], state)
+    });
 }
 
 // ── Left panel: diff viewer ───────────────────────────────────────────────────
@@ -67,11 +78,19 @@ fn render_diff_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
     if state.diff.files.len() > 1 {
         let idx = state.diff.active_index().map(|i| i + 1).unwrap_or(1);
         let strip = format!("archivo {}/{} · [ ] cambiar", idx, state.diff.files.len());
-        canvas.print(area.x + 1, area.y + 1, &truncate_cells(&strip, area.w.saturating_sub(2) as usize), Style::new().fg(AMBER_DIM));
+        canvas.print(
+            area.x + 1,
+            area.y + 1,
+            &truncate_cells(&strip, area.w.saturating_sub(2) as usize),
+            Style::new().fg(AMBER_DIM),
+        );
     }
 
     let avail_h = area.h.saturating_sub(3) as usize;
-    let start = state.diff.scroll.min(state.diff.lines.len().saturating_sub(avail_h));
+    let start = state
+        .diff
+        .scroll
+        .min(state.diff.lines.len().saturating_sub(avail_h));
     let mut y = area.y + 2;
 
     // Column widths
@@ -80,22 +99,51 @@ fn render_diff_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let content_w = area.w.saturating_sub(line_no_w as u16 + 4) as usize;
 
     for dl in state.diff.lines.iter().skip(start).take(avail_h) {
-        if y >= area.bottom().saturating_sub(1) { break; }
+        if y >= area.bottom().saturating_sub(1) {
+            break;
+        }
 
         let (prefix, prefix_fg, bg) = match dl.kind.as_str() {
-            "add"    => ("+", GREEN, Some(Style::new().bg(crate::term::Color::Rgb { r: 10, g: 30, b: 15 }))),
-            "remove" => ("-", RED, Some(Style::new().bg(crate::term::Color::Rgb { r: 30, g: 10, b: 10 }))),
-            _        => (" ", DIM, None),
+            "add" => (
+                "+",
+                GREEN,
+                Some(Style::new().bg(crate::term::Color::Rgb {
+                    r: 10,
+                    g: 30,
+                    b: 15,
+                })),
+            ),
+            "remove" => (
+                "-",
+                RED,
+                Some(Style::new().bg(crate::term::Color::Rgb {
+                    r: 30,
+                    g: 10,
+                    b: 10,
+                })),
+            ),
+            _ => (" ", DIM, None),
         };
 
         // Line numbers
-        let old_no = dl.old_line_no.map(|n| format!("{:>3}", n)).unwrap_or_else(|| "   ".to_string());
-        let new_no = dl.new_line_no.map(|n| format!("{:>3}", n)).unwrap_or_else(|| "   ".to_string());
+        let old_no = dl
+            .old_line_no
+            .map(|n| format!("{:>3}", n))
+            .unwrap_or_else(|| "   ".to_string());
+        let new_no = dl
+            .new_line_no
+            .map(|n| format!("{:>3}", n))
+            .unwrap_or_else(|| "   ".to_string());
         let line_no_text = format!("{} {}", old_no, new_no);
         canvas.print(area.x + 1, y, &line_no_text, Style::new().fg(DIM));
 
         // Prefix
-        canvas.print(area.x + line_no_w as u16 + 1, y, prefix, Style::new().fg(prefix_fg));
+        canvas.print(
+            area.x + line_no_w as u16 + 1,
+            y,
+            prefix,
+            Style::new().fg(prefix_fg),
+        );
 
         // Content with syntax highlight
         let text = truncate_cells(&dl.text, content_w);
@@ -107,7 +155,13 @@ fn render_diff_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
     render_diff_footer(canvas, area, state, start, avail_h);
 }
 
-fn render_diff_footer(canvas: &mut Canvas, area: Rect, state: &AppState, start: usize, visible: usize) {
+fn render_diff_footer(
+    canvas: &mut Canvas,
+    area: Rect,
+    state: &AppState,
+    start: usize,
+    visible: usize,
+) {
     if area.h < 3 || state.diff.lines.is_empty() {
         return;
     }
@@ -116,7 +170,13 @@ fn render_diff_footer(canvas: &mut Canvas, area: Rect, state: &AppState, start: 
     let shown_end = start.saturating_add(visible).min(total);
     let hint = if total > visible {
         let pct = (start * 100) / total.max(1);
-        format!("{}% · líneas {}-{} de {} · ↑↓/rueda", pct, start + 1, shown_end, total)
+        format!(
+            "{}% · líneas {}-{} de {} · ↑↓/rueda",
+            pct,
+            start + 1,
+            shown_end,
+            total
+        )
     } else {
         format!("líneas 1-{} de {} · diff completo", shown_end, total)
     };
@@ -130,14 +190,23 @@ fn render_diff_footer(canvas: &mut Canvas, area: Rect, state: &AppState, start: 
 }
 
 fn render_filemap_fallback(canvas: &mut Canvas, area: Rect, state: &AppState) {
-    canvas.print(area.x + 1, area.y, "⬡ ARCHIVOS MODIFICADOS (sin diff aún)", Style::new().fg(AMBER).bold());
+    canvas.print(
+        area.x + 1,
+        area.y,
+        "⬡ ARCHIVOS MODIFICADOS (sin diff aún)",
+        Style::new().fg(AMBER).bold(),
+    );
 
     let avail_h = area.h.saturating_sub(2) as usize;
     let entries = &state.filemap.entries;
 
     if entries.is_empty() {
         // Si hay workers activos, mostrar spinner de búsqueda en lugar de mensaje vacío
-        let has_active_workers = state.workers.workers.iter().any(|w| w.status == WorkerStatus::Running);
+        let has_active_workers = state
+            .workers
+            .workers
+            .iter()
+            .any(|w| w.status == WorkerStatus::Running);
         if has_active_workers || state.running {
             let spinner_frames = &["◐", "◓", "◑", "◒"];
             let spin = spinner_frames[(state.anim_tick as usize) % spinner_frames.len()];
@@ -148,16 +217,29 @@ fn render_filemap_fallback(canvas: &mut Canvas, area: Rect, state: &AppState) {
             };
             let header = format!("{} {} buscando y analizando código…", spin, coord);
             let truncated_header = truncate_cells(&header, area.w.saturating_sub(4) as usize);
-            canvas.print(area.x + 2, area.y + 2, &truncated_header, Style::new().fg(AMBER_BRIGHT));
+            canvas.print(
+                area.x + 2,
+                area.y + 2,
+                &truncated_header,
+                Style::new().fg(AMBER_BRIGHT),
+            );
             if let Some(activity) = state.harness.last_activity.as_deref() {
                 let truncated = truncate_cells(activity, area.w.saturating_sub(4) as usize);
                 canvas.print(area.x + 2, area.y + 3, &truncated, Style::new().fg(DIM));
             }
         } else {
-            canvas.print(area.x + 2, area.y + 2, "sin cambios en curso", Style::new().fg(DIM));
-            canvas.print(area.x + 2, area.y + 3,
+            canvas.print(
+                area.x + 2,
+                area.y + 2,
+                "sin cambios en curso",
+                Style::new().fg(DIM),
+            );
+            canvas.print(
+                area.x + 2,
+                area.y + 3,
                 "Los diffs aparecerán aquí cuando los workers escriban archivos.",
-                Style::new().fg(DIM));
+                Style::new().fg(DIM),
+            );
         }
         return;
     }
@@ -166,12 +248,14 @@ fn render_filemap_fallback(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let mut y = area.y + 1;
 
     for entry in entries.iter().skip(start) {
-        if y >= area.bottom().saturating_sub(1) { break; }
+        if y >= area.bottom().saturating_sub(1) {
+            break;
+        }
 
         let dot_color = match entry.risk {
-            crate::state::RiskLevel::Low      => GREEN,
-            crate::state::RiskLevel::Medium   => YELLOW,
-            crate::state::RiskLevel::High     => AMBER,
+            crate::state::RiskLevel::Low => GREEN,
+            crate::state::RiskLevel::Medium => YELLOW,
+            crate::state::RiskLevel::High => AMBER,
             crate::state::RiskLevel::Critical => RED,
         };
         canvas.print(area.x + 1, y, "●", Style::new().fg(dot_color).bold());
@@ -212,20 +296,40 @@ fn render_workers_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
         ],
     );
     let (panels, handles) = split_panes(area, &split);
-    canvas.with_clip(panels[0], |canvas| render_worker_identity(canvas, panels[0], state));
+    canvas.with_clip(panels[0], |canvas| {
+        render_worker_identity(canvas, panels[0], state)
+    });
     render_split_handles(canvas, &handles, Axis::Vertical);
-    canvas.with_clip(panels[1], |canvas| render_worker_thought(canvas, panels[1], state));
-    canvas.with_clip(panels[2], |canvas| render_worker_blackboard(canvas, panels[2], state));
+    canvas.with_clip(panels[1], |canvas| {
+        render_worker_thought(canvas, panels[1], state)
+    });
+    canvas.with_clip(panels[2], |canvas| {
+        render_worker_blackboard(canvas, panels[2], state)
+    });
 }
 
 fn render_worker_identity(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.fill_rect(area, ' ', Style::new().bg(BG_ELEVATED));
     let Some(name) = active_worker_name(state) else {
-        canvas.print(area.x + 1, area.y, "⬡ WORKER", Style::new().fg(CYAN).bold().bg(BG_ELEVATED));
-        canvas.print(area.x + 2, area.y + 2, "sin worker enfocado", Style::new().fg(DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 1,
+            area.y,
+            "⬡ WORKER",
+            Style::new().fg(CYAN).bold().bg(BG_ELEVATED),
+        );
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            "sin worker enfocado",
+            Style::new().fg(DIM).bg(BG_ELEVATED),
+        );
         return;
     };
-    let worker = state.workers.workers.iter().find(|worker| worker.name == name);
+    let worker = state
+        .workers
+        .workers
+        .iter()
+        .find(|worker| worker.name == name);
     let display = worker
         .map(|worker| {
             if worker.display_name.is_empty() || worker.display_name == worker.name {
@@ -235,7 +339,9 @@ fn render_worker_identity(canvas: &mut Canvas, area: Rect, state: &AppState) {
             }
         })
         .unwrap_or_else(|| agent_display_name(name));
-    let status = worker.map(|worker| worker.status).unwrap_or(WorkerStatus::Running);
+    let status = worker
+        .map(|worker| worker.status)
+        .unwrap_or(WorkerStatus::Running);
     let status_color = match status {
         WorkerStatus::Running => BLUE,
         WorkerStatus::Done => GREEN,
@@ -244,14 +350,30 @@ fn render_worker_identity(canvas: &mut Canvas, area: Rect, state: &AppState) {
         WorkerStatus::Waiting => DIM,
     };
     let title = format!("⬡ @{}", display.to_ascii_uppercase());
-    canvas.print(area.x + 1, area.y, &truncate_cells(&title, area.w.saturating_sub(2) as usize), Style::new().fg(worker_color(name)).bold().bg(BG_ELEVATED));
+    canvas.print(
+        area.x + 1,
+        area.y,
+        &truncate_cells(&title, area.w.saturating_sub(2) as usize),
+        Style::new().fg(worker_color(name)).bold().bg(BG_ELEVATED),
+    );
     let status_label = format!("{:?}", status).to_ascii_uppercase();
-    let status_x = area.right().saturating_sub(cell_width(&status_label) as u16 + 1);
+    let status_x = area
+        .right()
+        .saturating_sub(cell_width(&status_label) as u16 + 1);
     if status_x > area.x + 2 {
-        canvas.print(status_x, area.y, &status_label, Style::new().fg(status_color).bold().bg(BG_ELEVATED));
+        canvas.print(
+            status_x,
+            area.y,
+            &status_label,
+            Style::new().fg(status_color).bold().bg(BG_ELEVATED),
+        );
     }
 
-    let model = if state.session.model.is_empty() { "modelo activo" } else { state.session.model.as_str() };
+    let model = if state.session.model.is_empty() {
+        "modelo activo"
+    } else {
+        state.session.model.as_str()
+    };
     let elapsed = state
         .dashboard
         .metrics
@@ -265,28 +387,59 @@ fn render_worker_identity(canvas: &mut Canvas, area: Rect, state: &AppState) {
         .unwrap_or_else(|| "iter --".to_string());
     let meta = format!("{model} · {iteration} · tok {tokens} · {elapsed}");
     if area.h > 2 {
-        canvas.print(area.x + 2, area.y + 2, &truncate_cells(&meta, area.w.saturating_sub(4) as usize), Style::new().fg(SECONDARY).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            &truncate_cells(&meta, area.w.saturating_sub(4) as usize),
+            Style::new().fg(SECONDARY).bg(BG_ELEVATED),
+        );
     }
     if area.h > 4 {
         let intent = worker
-            .and_then(|worker| worker.current_action.as_deref().or(worker.activity.as_deref()).or(worker.detail.as_deref()))
+            .and_then(|worker| {
+                worker
+                    .current_action
+                    .as_deref()
+                    .or(worker.activity.as_deref())
+                    .or(worker.detail.as_deref())
+            })
             .unwrap_or("esperando acción del worker");
-        canvas.print(area.x + 2, area.y + 4, &truncate_cells(intent, area.w.saturating_sub(4) as usize), Style::new().fg(WHITE).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            area.y + 4,
+            &truncate_cells(intent, area.w.saturating_sub(4) as usize),
+            Style::new().fg(WHITE).bg(BG_ELEVATED),
+        );
     }
     if area.h > 5 {
         let file = worker
             .and_then(|worker| worker.current_file.as_deref())
             .or_else(|| (!state.diff.path.is_empty()).then_some(state.diff.path.as_str()))
             .unwrap_or("sin archivo activo");
-        canvas.print(area.x + 2, area.y + 5, &truncate_cells(file, area.w.saturating_sub(4) as usize), Style::new().fg(DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            area.y + 5,
+            &truncate_cells(file, area.w.saturating_sub(4) as usize),
+            Style::new().fg(DIM).bg(BG_ELEVATED),
+        );
     }
 }
 
 fn render_worker_thought(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.fill_rect(area, ' ', Style::new().bg(BG_PANEL));
-    canvas.print(area.x + 1, area.y, "⬡ THOUGHT STREAM", Style::new().fg(AMBER).bold().bg(BG_PANEL));
+    canvas.print(
+        area.x + 1,
+        area.y,
+        "⬡ THOUGHT STREAM",
+        Style::new().fg(AMBER).bold().bg(BG_PANEL),
+    );
     let Some(name) = active_worker_name(state) else {
-        canvas.print(area.x + 2, area.y + 2, "sin razonamiento activo", Style::new().fg(DIM).bg(BG_PANEL));
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            "sin razonamiento activo",
+            Style::new().fg(DIM).bg(BG_PANEL),
+        );
         return;
     };
     let chunks: Vec<_> = state
@@ -296,7 +449,12 @@ fn render_worker_thought(canvas: &mut Canvas, area: Rect, state: &AppState) {
         .filter(|chunk| chunk.coordinator == name)
         .collect();
     if chunks.is_empty() {
-        canvas.print(area.x + 2, area.y + 2, "esperando reasoning por IPC", Style::new().fg(DIM).bg(BG_PANEL));
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            "esperando reasoning por IPC",
+            Style::new().fg(DIM).bg(BG_PANEL),
+        );
         return;
     }
     let body_h = area.h.saturating_sub(2) as usize;
@@ -311,16 +469,31 @@ fn render_worker_thought(canvas: &mut Canvas, area: Rect, state: &AppState) {
             continue;
         }
         canvas.print(area.x + 2, y, "↳", Style::new().fg(AMBER_DIM).bg(BG_PANEL));
-        canvas.print(area.x + 4, y, &truncate_cells(&text, area.w.saturating_sub(6) as usize), Style::new().fg(SECONDARY).bg(BG_PANEL));
+        canvas.print(
+            area.x + 4,
+            y,
+            &truncate_cells(&text, area.w.saturating_sub(6) as usize),
+            Style::new().fg(SECONDARY).bg(BG_PANEL),
+        );
         y += 1;
     }
 }
 
 fn render_worker_blackboard(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.fill_rect(area, ' ', Style::new().bg(BG_ELEVATED));
-    canvas.print(area.x + 1, area.y, "⬡ BLACKBOARD RELEVANTE", Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED));
+    canvas.print(
+        area.x + 1,
+        area.y,
+        "⬡ BLACKBOARD RELEVANTE",
+        Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED),
+    );
     let Some(name) = active_worker_name(state) else {
-        canvas.print(area.x + 2, area.y + 2, "sin worker enfocado", Style::new().fg(DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            "sin worker enfocado",
+            Style::new().fg(DIM).bg(BG_ELEVATED),
+        );
         return;
     };
     let active_file = state
@@ -342,7 +515,12 @@ fn render_worker_blackboard(canvas: &mut Canvas, area: Rect, state: &AppState) {
         })
         .collect();
     if relevant.is_empty() {
-        canvas.print(area.x + 2, area.y + 2, "sin constraints visibles para este worker", Style::new().fg(DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            "sin constraints visibles para este worker",
+            Style::new().fg(DIM).bg(BG_ELEVATED),
+        );
         return;
     }
     let body_h = area.h.saturating_sub(2) as usize;
@@ -352,8 +530,17 @@ fn render_worker_blackboard(canvas: &mut Canvas, area: Rect, state: &AppState) {
         if y >= area.bottom() {
             break;
         }
-        let line = format!("[{}] {}", event.event_type.to_ascii_uppercase(), event.content);
-        canvas.print(area.x + 2, y, &truncate_cells(&line, area.w.saturating_sub(4) as usize), Style::new().fg(SECONDARY).bg(BG_ELEVATED));
+        let line = format!(
+            "[{}] {}",
+            event.event_type.to_ascii_uppercase(),
+            event.content
+        );
+        canvas.print(
+            area.x + 2,
+            y,
+            &truncate_cells(&line, area.w.saturating_sub(4) as usize),
+            Style::new().fg(SECONDARY).bg(BG_ELEVATED),
+        );
         y += 1;
     }
 }
@@ -427,7 +614,9 @@ fn render_code_line(
     let chars: Vec<char> = line.chars().collect();
 
     for i in 0..chars.len() {
-        if drawn >= max_width { break; }
+        if drawn >= max_width {
+            break;
+        }
         let ch = chars[i];
 
         if in_string {
@@ -461,9 +650,18 @@ fn render_code_line(
                 cx = cx.saturating_add(token_w as u16);
                 buf.clear();
             }
-            let ch_width = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(1).max(1);
+            let ch_width = unicode_width::UnicodeWidthChar::width(ch)
+                .unwrap_or(1)
+                .max(1);
             if drawn + ch_width <= max_width {
-                canvas.print(cx, y, &ch.to_string(), Style::new().fg(WHITE).bg(bg.map(|s| s.bg).unwrap_or(crate::term::BG_PANEL)));
+                canvas.print(
+                    cx,
+                    y,
+                    &ch.to_string(),
+                    Style::new()
+                        .fg(WHITE)
+                        .bg(bg.map(|s| s.bg).unwrap_or(crate::term::BG_PANEL)),
+                );
                 cx = cx.saturating_add(ch_width as u16);
                 drawn += ch_width;
             }
@@ -508,21 +706,88 @@ fn flush_ts_token(
 
 fn is_ts_keyword(word: &str) -> bool {
     const KEYWORDS: &[&str] = &[
-        "import", "export", "from", "const", "let", "var", "function", "async", "await",
-        "if", "else", "return", "try", "catch", "throw", "new", "typeof", "instanceof",
-        "class", "interface", "type", "default", "extends", "implements", "public", "private",
-        "protected", "static", "readonly", "as", "in", "of", "for", "while", "do", "switch",
-        "case", "break", "continue", "yield", "void", "delete", "debugger", "with",
+        "import",
+        "export",
+        "from",
+        "const",
+        "let",
+        "var",
+        "function",
+        "async",
+        "await",
+        "if",
+        "else",
+        "return",
+        "try",
+        "catch",
+        "throw",
+        "new",
+        "typeof",
+        "instanceof",
+        "class",
+        "interface",
+        "type",
+        "default",
+        "extends",
+        "implements",
+        "public",
+        "private",
+        "protected",
+        "static",
+        "readonly",
+        "as",
+        "in",
+        "of",
+        "for",
+        "while",
+        "do",
+        "switch",
+        "case",
+        "break",
+        "continue",
+        "yield",
+        "void",
+        "delete",
+        "debugger",
+        "with",
     ];
     KEYWORDS.contains(&word)
 }
 
 fn is_ts_type(word: &str) -> bool {
     const TYPES: &[&str] = &[
-        "string", "number", "boolean", "void", "any", "unknown", "never", "null", "undefined",
-        "object", "symbol", "bigint", "Promise", "Array", "Map", "Set", "Record", "Partial",
-        "Required", "Readonly", "Pick", "Omit", "Exclude", "Extract", "ReturnType",
-        "Request", "Response", "NextFunction", "Error", "Date", "RegExp", "Buffer",
+        "string",
+        "number",
+        "boolean",
+        "void",
+        "any",
+        "unknown",
+        "never",
+        "null",
+        "undefined",
+        "object",
+        "symbol",
+        "bigint",
+        "Promise",
+        "Array",
+        "Map",
+        "Set",
+        "Record",
+        "Partial",
+        "Required",
+        "Readonly",
+        "Pick",
+        "Omit",
+        "Exclude",
+        "Extract",
+        "ReturnType",
+        "Request",
+        "Response",
+        "NextFunction",
+        "Error",
+        "Date",
+        "RegExp",
+        "Buffer",
     ];
     TYPES.contains(&word)
 }

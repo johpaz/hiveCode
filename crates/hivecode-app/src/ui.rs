@@ -9,7 +9,8 @@ pub struct Report {
     pub answer: String,
     pub integration: String,
     pub budget: Option<Value>,
-    pub harness: Option<Value>,
+    /// The run was in `plan` mode: its answer is a plan waiting to be approved.
+    pub plan: bool,
     pub undoable: bool,
     /// Changed files an architecture decision makes `high` or `critical` to touch.
     pub risks: Vec<Value>,
@@ -26,11 +27,7 @@ pub trait Ui: Send + Sync {
     fn event(&self, worker: Option<&str>, event: &Event);
     /// A mutating tool in `approval` mode. Without anybody to ask, `false`.
     fn approve(&self, name: &str, arguments: &Value) -> bool;
-    /// The harness' convergence gate.
-    fn gate(&self, gate: &str, text: &str) -> bool;
     fn done(&self, report: &Report);
-    /// The lead delegating to a worker, a worker waiting, a worker ending.
-    fn swarm(&self, _event: &hivecode_swarm::SwarmEvent) {}
 }
 
 /// Wraps another `Ui` and counts every tool call by role, so the run's record says what each role used.
@@ -62,7 +59,6 @@ impl Ui for Counting {
     }
     fn event(&self, worker: Option<&str>, event: &Event) {
         if let Event::ToolStart { name, .. } = event {
-            // `scout#2` is a second instance of `scout`: the role is the base profile.
             let role = worker
                 .map_or("bee", |w| w.split('#').next().unwrap_or(w))
                 .to_owned();
@@ -79,14 +75,8 @@ impl Ui for Counting {
     fn approve(&self, name: &str, arguments: &Value) -> bool {
         self.inner.approve(name, arguments)
     }
-    fn gate(&self, gate: &str, text: &str) -> bool {
-        self.inner.gate(gate, text)
-    }
     fn done(&self, report: &Report) {
         self.inner.done(report);
-    }
-    fn swarm(&self, event: &hivecode_swarm::SwarmEvent) {
-        self.inner.swarm(event);
     }
 }
 
@@ -134,6 +124,7 @@ impl Ui for Terminal {
                     Event::ToolDenied { name, reason } => {
                         json!({"type": "tool_denied", "name": name, "reason": reason})
                     }
+                    Event::Waiting { message } => json!({"type": "waiting", "message": message}),
                 };
                 println!("{line}");
             }
@@ -145,6 +136,7 @@ impl Ui for Terminal {
                 }
                 Event::ToolStart { name, .. } => eprintln!("· {name}"),
                 Event::ToolDone { .. } => {}
+                Event::Waiting { message } => eprintln!("⏳ {message}"),
             },
         }
     }
@@ -160,76 +152,13 @@ impl Ui for Terminal {
         std::io::stdin().lock().read_line(&mut line).is_ok() && yes(&line)
     }
 
-    fn gate(&self, gate: &str, text: &str) -> bool {
-        use std::io::{BufRead, IsTerminal};
-        if !std::io::stdin().is_terminal() {
-            return false;
-        }
-        let shown: String = text.chars().take(1500).collect();
-        eprintln!("\n── {gate} ──\n{shown}");
-        eprint!("¿Aceptar el resultado? [s/N] ");
-        let mut line = String::new();
-        std::io::stdin().lock().read_line(&mut line).is_ok() && yes(&line)
-    }
-
-    fn swarm(&self, event: &hivecode_swarm::SwarmEvent) {
-        use hivecode_swarm::SwarmEvent::*;
-        match (event, self.headless) {
-            (
-                Delegated {
-                    id, to, summary, ..
-                },
-                true,
-            ) => {
-                println!(
-                    "{}",
-                    json!({"type": "delegation", "id": id, "worker": to, "summary": summary})
-                );
-            }
-            (
-                Finished {
-                    id,
-                    to,
-                    ok,
-                    summary,
-                    ..
-                },
-                true,
-            ) => {
-                println!(
-                    "{}",
-                    json!({"type": "handoff", "id": id, "worker": to, "ok": ok, "summary": summary})
-                );
-            }
-            (
-                Waiting {
-                    worker, for_refs, ..
-                },
-                true,
-            ) => {
-                println!(
-                    "{}",
-                    json!({"type": "waiting", "worker": worker, "for": for_refs})
-                );
-            }
-            (Delegated { to, summary, .. }, false) => eprintln!("  → {to}: {summary}"),
-            (Finished { to, ok, .. }, false) => eprintln!("  {} {to}", if *ok { "✓" } else { "✗" }),
-            (
-                Waiting {
-                    worker, for_refs, ..
-                },
-                false,
-            ) => eprintln!("  … {worker} espera a {}", for_refs.join(", ")),
-        }
-    }
-
     fn done(&self, report: &Report) {
         if self.headless {
             println!(
                 "{}",
                 json!({"type": "done", "run_id": report.run_id, "content": report.answer,
                     "integration": report.integration, "budget": report.budget,
-                    "harness": report.harness, "undoable": report.undoable, "risks": report.risks})
+                    "plan": report.plan, "undoable": report.undoable, "risks": report.risks})
             );
         } else {
             println!();

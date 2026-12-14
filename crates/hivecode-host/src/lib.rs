@@ -21,6 +21,9 @@ use std::{
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
+const DEFAULT_COMMAND_TIMEOUT_MS: u64 = 180_000;
+const MAX_COMMAND_TIMEOUT_MS: u64 = 600_000;
+
 /// Execution mode (docs/modes.md). `plan` investigates and never writes, `approval` asks before each
 /// mutating tool, `auto` runs everything.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -197,21 +200,117 @@ pub struct HostConfig {
     pub extra_tools: Vec<Arc<dyn ToolSet>>,
 }
 
+/// Tokens reserved in the input budget for each attachment (an image is counted, not tokenized).
+const ATTACHMENT_TOKENS: u64 = 2048;
+
+/// Times the same call may return the same result before the turn is stopped as a loop.
+const MAX_IDENTICAL_RESULTS: u32 = 6;
+
 /// Share of the window the request may fill; the rest is for the answer.
 const INPUT_SHARE_PERCENT: u64 = 80;
 
 /// The SDK loop policy for these settings.
 pub fn loop_policy(window: Option<u64>, max_tool_calls: u32) -> Value {
-    let mut policy = json!({"max_tool_calls": max_tool_calls});
+    // The SDK stops a turn when the same call returns the same result twice. An agent that checks
+    // the tree between changes meets that by itself, so a real loop is told apart by more repeats.
+    let mut policy = json!({
+        "max_tool_calls": max_tool_calls,
+        "max_identical_tool_results": MAX_IDENTICAL_RESULTS,
+    });
     if let Some(window) = window {
         policy["input_token_budget"] = json!({
+            // Neutral: the estimate is checked against the provider's protocol, and a Gemini or
+            // Anthropic provider rejects a count framed as OpenAI chat JSON.
             "encoding": "o200k_base",
-            "framing": "openai_chat_json",
+            "framing": "neutral_json",
             "max_tokens": window * INPUT_SHARE_PERCENT / 100,
+            // The SDK refuses a turn with attachments unless it knows what to reserve for each.
+            "attachment_tokens": ATTACHMENT_TOKENS,
         });
         policy["context_overflow"] = json!("drop_oldest_turns");
     }
     policy
+}
+
+/// Model turns one agent may take in a run (`HIVECODE_AGENT_MAX_TURNS`). A multi-file task takes far
+/// more than the 24 it used to be capped at; the shared budget and `HIVECODE_AGENT_MAX_STEPS` are the
+/// limits that matter, and this one only keeps a loop from running forever.
+pub fn max_turns() -> u32 {
+    std::env::var("HIVECODE_AGENT_MAX_TURNS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(200)
+}
+
+/// Share of a limit from which the note tells the model it is close.
+const NEAR_LIMIT_PERCENT: u64 = 80;
+
+/// One line telling the model what it has used of the shared budget and how long the turn has run.
+/// It is information, not a new cap: the limits are the ones already in force. When a limit is near,
+/// it says so, so the model can wrap up instead of being cut off mid-work.
+pub fn resource_note(snapshot: &Value, elapsed: std::time::Duration) -> String {
+    let policy = &snapshot["policy"];
+    let mut parts = vec![format!(
+        "{} min transcurridos en este turno",
+        elapsed.as_secs() / 60
+    )];
+    let mut near = vec![];
+    for (label, used, max) in [
+        ("llamadas al modelo", "model_calls", "max_model_calls"),
+        ("llamadas a herramientas", "tool_calls", "max_tool_calls"),
+        (
+            "tokens de salida",
+            "output_tokens",
+            "max_total_output_tokens",
+        ),
+    ] {
+        let (Some(used), Some(max)) = (snapshot[used].as_u64(), policy[max].as_u64()) else {
+            continue;
+        };
+        parts.push(format!("{label} {used}/{max}"));
+        if max > 0 && used * 100 / max >= NEAR_LIMIT_PERCENT {
+            near.push(label);
+        }
+    }
+    if let (Some(deadline), Some(max_ms)) = (
+        snapshot["deadline_unix_ms"].as_u64(),
+        policy["max_run_ms"].as_u64(),
+    ) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let left = deadline.saturating_sub(now);
+        parts.push(format!(
+            "quedan {} min de {}",
+            left / 60_000,
+            max_ms / 60_000
+        ));
+        if left * 100 / max_ms.max(1) <= 100 - NEAR_LIMIT_PERCENT {
+            near.push("tiempo");
+        }
+    }
+    let mut note = format!("[Recursos de la corrida: {}.", parts.join(" · "));
+    if !near.is_empty() {
+        note.push_str(&format!(
+            " Cerca del límite de {}: cierra con lo que tienes y deja claro qué falta.",
+            near.join(", ")
+        ));
+    }
+    note.push(']');
+    note
+}
+
+/// Adds the note to the last message of a request (the prompt or the last tool result) without a new
+/// role, which every provider accepts. The stored conversation is not touched.
+fn append_resource_note(request: &mut hive_agent_core::ModelRequest, note: &str) {
+    if let Some(last) = request.messages.last_mut()
+        && (last.role == "user" || last.role == "tool")
+        && let Some(content) = &mut last.content
+    {
+        content.push_str("\n\n");
+        content.push_str(note);
+    }
 }
 
 /// Progress of a turn, in the order it happens.
@@ -231,22 +330,47 @@ pub enum Event {
         name: String,
         reason: String,
     },
+    /// The provider is not ready yet and the host is waiting to ask again.
+    Waiting {
+        message: String,
+    },
+}
+
+/// How long the host keeps asking a provider that says it is not ready (a model being loaded).
+const MAX_LOADING_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Whether a provider error is the server saying "not ready": a gateway or loading status, or a
+/// HiveAgents backend refusing a load because another lease holds it (409 on `/api/load`; the lease
+/// expires by itself).
+fn is_loading(error: &str) -> bool {
+    ["502", "503", "504"]
+        .iter()
+        .any(|code| error.contains(code))
+        || error.contains("/api/load returned HTTP 409")
 }
 
 pub struct Host {
     handle: Arc<DurableEngineHandle>,
     provider: NativeProvider,
     tools: NativeTools,
+    native_command: bool,
     extra: Vec<Arc<dyn ToolSet>>,
     mode: Mutex<Mode>,
     budget: Option<Budget>,
+    store: Store,
+    /// Attachments (images) for the next turn: the first `run` takes them.
+    attachments: Mutex<Vec<Value>>,
 }
 
 impl Host {
     pub fn open(config: HostConfig) -> Result<Self> {
         let mut tools_config = json!({"root": config.root});
-        if !config.allowed_programs.is_empty() {
-            tools_config["command"] = json!({"allowed_programs": config.allowed_programs});
+        let mut native_command = !config.allowed_programs.is_empty();
+        if native_command {
+            tools_config["command"] = json!({
+                "allowed_programs": config.allowed_programs,
+                "max_timeout_ms": MAX_COMMAND_TIMEOUT_MS,
+            });
         }
         if let Some(web) = &config.web {
             tools_config["web"] = web.clone();
@@ -255,7 +379,11 @@ impl Host {
         let provider = NativeProvider::from_json(&config.provider.to_string())?;
         let mut definitions = tools.tool_definitions();
         for set in &config.extra_tools {
-            definitions.extend(set.definitions());
+            let extra_definitions = set.definitions();
+            native_command &= !extra_definitions
+                .iter()
+                .any(|tool| tool.name == "command_run");
+            definitions.extend(extra_definitions);
         }
         if let Some(allowed) = &config.allowed_tools {
             definitions.retain(|tool| allowed.contains(&tool.name));
@@ -273,7 +401,7 @@ impl Host {
             "policy": loop_policy(config.context_window, config.max_tool_calls),
         });
         let handle = DurableEngineHandle::open(
-            store,
+            store.clone(),
             config.agent,
             config.session,
             &engine.to_string(),
@@ -283,10 +411,23 @@ impl Host {
             handle: Arc::new(handle),
             provider,
             tools,
+            native_command,
             extra: config.extra_tools,
             mode: Mutex::new(config.mode),
             budget: config.budget,
+            store,
+            attachments: Mutex::default(),
         })
+    }
+
+    /// Attaches media to the next turn: each item is `{"kind": "image", "media_type": "image/png",
+    /// "data": "<base64>"}`. The next `run` sends them with its prompt and forgets them, so a turn that
+    /// repeats (repair cycles) does not send the same images again.
+    pub fn attach(&self, items: Vec<Value>) {
+        self.attachments
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(items);
     }
 
     /// The whole stored conversation, including turns the context window leaves out of requests.
@@ -318,7 +459,15 @@ impl Host {
         approve: &mut (dyn FnMut(&str, &Value) -> bool + Send),
         cancel: &CancellationToken,
     ) -> Result<String> {
-        let mut begin = json!({"op": "begin_run", "prompt": prompt});
+        let started = std::time::Instant::now();
+        let attachments =
+            std::mem::take(&mut *self.attachments.lock().unwrap_or_else(|e| e.into_inner()));
+        let prompt_value = if attachments.is_empty() {
+            json!(prompt)
+        } else {
+            json!({"text": prompt, "attachments": attachments})
+        };
+        let mut begin = json!({"op": "begin_run", "prompt": prompt_value});
         if let Some(budget) = &self.budget {
             begin["objective_id"] = json!(budget.objective_id);
             begin["objective_depth"] = json!(budget.depth);
@@ -332,34 +481,85 @@ impl Host {
                         return Err("turn cancelled".into());
                     }
                     frame = self.dispatch(json!({"op": "claim"})).await?;
-                    let Action::Model { request } =
+                    let Action::Model { mut request } =
                         serde_json::from_value(frame["action"].clone())?
                     else {
                         continue;
                     };
                     let execution_id = execution_id(&frame)?;
-                    let stream = self.provider.start(request, true);
-                    let mut reply = None;
-                    loop {
-                        let event = tokio::select! {
-                            biased;
-                            _ = cancel.cancelled() => {
-                                stream.cancel();
-                                return Err("turn cancelled; the model call stays pending".into());
-                            }
-                            event = stream.next() => event?,
-                        };
-                        match event {
-                            Some(ModelEvent::TextDelta { text }) => on_event(Event::Text(text)),
-                            Some(ModelEvent::Reply { reply: value }) => {
-                                reply = Some(value);
-                                break;
-                            }
-                            Some(_) => {}
-                            None => break,
-                        }
+                    // The durable engine compares tool definitions when reopening sessions.
+                    // Publish the host's runtime limits on the provider request.
+                    if self.native_command
+                        && let Some(tool) = request
+                            .tools
+                            .iter_mut()
+                            .find(|tool| tool.name == "command_run")
+                    {
+                        tool.description.push_str(&format!(
+                            " Timeout in milliseconds: defaults to {DEFAULT_COMMAND_TIMEOUT_MS}, maximum {MAX_COMMAND_TIMEOUT_MS}."
+                        ));
+                        let timeout = &mut tool.parameters["properties"]["timeout_ms"];
+                        timeout["default"] = json!(DEFAULT_COMMAND_TIMEOUT_MS);
+                        timeout["maximum"] = json!(MAX_COMMAND_TIMEOUT_MS);
                     }
-                    let reply = reply.ok_or("the provider closed without a final reply")?;
+                    if let Some(budget) = &self.budget
+                        && let Ok(snapshot) = budget_snapshot(&self.store, &budget.objective_id)
+                    {
+                        append_resource_note(
+                            &mut request,
+                            &resource_note(&snapshot, started.elapsed()),
+                        );
+                    }
+                    // A local server that loads models on demand answers 5xx while it loads the one
+                    // asked for. Wait and ask again instead of failing the turn; only when nothing
+                    // has streamed yet, so no text is ever repeated.
+                    let mut waited = std::time::Duration::ZERO;
+                    let mut delay = std::time::Duration::from_secs(3);
+                    let reply = 'call: loop {
+                        let stream = self.provider.start(request.clone(), true);
+                        let mut streamed = false;
+                        let failure = loop {
+                            let event = tokio::select! {
+                                biased;
+                                _ = cancel.cancelled() => {
+                                    stream.cancel();
+                                    return Err("turn cancelled; the model call stays pending".into());
+                                }
+                                event = stream.next() => event,
+                            };
+                            match event {
+                                Ok(Some(ModelEvent::TextDelta { text })) => {
+                                    streamed = true;
+                                    on_event(Event::Text(text));
+                                }
+                                Ok(Some(ModelEvent::Reply { reply })) => break 'call reply,
+                                Ok(Some(_)) => {}
+                                Ok(None) => {
+                                    return Err("the provider closed without a final reply".into());
+                                }
+                                Err(error) => break error,
+                            }
+                        };
+                        if streamed
+                            || !is_loading(&failure.to_string())
+                            || waited >= MAX_LOADING_WAIT
+                        {
+                            return Err(failure.into());
+                        }
+                        on_event(Event::Waiting {
+                            message: format!(
+                                "el proveedor no está listo (cargando el modelo u ocupado); reintento en {} s",
+                                delay.as_secs()
+                            ),
+                        });
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => return Err("turn cancelled".into()),
+                            _ = tokio::time::sleep(delay) => {}
+                        }
+                        waited += delay;
+                        delay = (delay * 2).min(std::time::Duration::from_secs(30));
+                    };
                     frame = self
                         .dispatch(json!({"op": "advance", "execution_id": execution_id,
                             "outcome": {"type": "model", "reply": reply}}))
@@ -371,16 +571,32 @@ impl Host {
                     }
                     frame = self.dispatch(json!({"op": "claim"})).await?;
                     let execution_id = execution_id(&frame)?;
-                    on_event(Event::ToolStart {
-                        name: call.name.clone(),
-                        arguments: call.arguments.clone(),
-                    });
                     let extra = self
                         .extra
                         .iter()
                         .find(|set| set.definitions().iter().any(|t| t.name == call.name));
+                    let mut arguments = call.arguments;
+                    if extra.is_none()
+                        && let Some(fields) = arguments.as_object_mut()
+                    {
+                        match call.name.as_str() {
+                            "fs_write" => {
+                                fields.entry("create_dirs").or_insert(Value::Bool(true));
+                            }
+                            "command_run" => {
+                                fields
+                                    .entry("timeout_ms")
+                                    .or_insert(json!(DEFAULT_COMMAND_TIMEOUT_MS));
+                            }
+                            _ => {}
+                        }
+                    }
+                    on_event(Event::ToolStart {
+                        name: call.name.clone(),
+                        arguments: arguments.clone(),
+                    });
                     let changes = match extra {
-                        Some(set) => set.mutates(&call.name, &call.arguments),
+                        Some(set) => set.mutates(&call.name, &arguments),
                         None => mutates(&call.name),
                     };
                     let denied = if !changes {
@@ -391,7 +607,7 @@ impl Host {
                             Mode::Plan => Some(
                                 "plan mode does not allow changes; describe the change in your plan instead",
                             ),
-                            Mode::Approval => (!approve(&call.name, &call.arguments))
+                            Mode::Approval => (!approve(&call.name, &arguments))
                                 .then_some("the person declined this tool call"),
                         }
                     };
@@ -403,13 +619,10 @@ impl Host {
                         json!({"ok": false, "error": reason})
                     } else {
                         let outcome = match extra {
-                            Some(set) => {
-                                set.execute(&call.name, call.arguments.clone(), cancel)
-                                    .await
-                            }
+                            Some(set) => set.execute(&call.name, arguments, cancel).await,
                             None => self
                                 .tools
-                                .execute_tool(&call.name, call.arguments.clone(), cancel)
+                                .execute_tool(&call.name, arguments, cancel)
                                 .await
                                 .map_err(Into::into),
                         };
@@ -417,9 +630,14 @@ impl Host {
                             Ok(value) => value,
                             Err(error) => json!({"ok": false, "error": error.to_string()}),
                         };
+                        let ok = result["ok"] != false
+                            && (extra.is_some()
+                                || call.name != "command_run"
+                                || (result["exit_code"].as_i64() == Some(0)
+                                    && result["timed_out"].as_bool() == Some(false)));
                         on_event(Event::ToolDone {
                             name: call.name.clone(),
-                            ok: result["ok"] != false,
+                            ok,
                         });
                         result
                     };
@@ -450,4 +668,33 @@ fn execution_id(frame: &Value) -> Result<String> {
         .as_str()
         .map(str::to_owned)
         .ok_or_else(|| "the frame carries no execution id".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_loading;
+
+    #[test]
+    fn the_input_budget_is_framed_neutrally_so_any_provider_protocol_accepts_it() {
+        let policy = super::loop_policy(Some(1_000_000), 10);
+        assert_eq!(policy["input_token_budget"]["framing"], "neutral_json");
+        assert_eq!(policy["input_token_budget"]["max_tokens"], 800_000);
+        assert!(
+            super::loop_policy(None, 10)
+                .get("input_token_budget")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn only_not_ready_errors_are_waited_for() {
+        assert!(is_loading("PROVIDER_ERROR: HTTP 503"));
+        assert!(is_loading(
+            "PROVIDER_ERROR: HiveAgents /api/load returned HTTP 409"
+        ));
+        assert!(!is_loading("PROVIDER_ERROR: HTTP 401"));
+        assert!(!is_loading(
+            "PROVIDER_ERROR: HTTP 409 on /v1/chat/completions"
+        ));
+    }
 }

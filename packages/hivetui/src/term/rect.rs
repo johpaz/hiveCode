@@ -28,12 +28,7 @@ impl Rect {
         let y = self.y.max(other.y);
         let right = self.right().min(other.right());
         let bottom = self.bottom().min(other.bottom());
-        Rect::new(
-            x,
-            y,
-            right.saturating_sub(x),
-            bottom.saturating_sub(y),
-        )
+        Rect::new(x, y, right.saturating_sub(x), bottom.saturating_sub(y))
     }
 
     pub fn vsplit(self, heights: &[u16]) -> Vec<Rect> {
@@ -61,9 +56,19 @@ fn split(r: Rect, sizes: &[u16], vertical: bool) -> Vec<Rect> {
     for &size in sizes {
         let actual = if size == 0 { fill_size } else { size };
         let rect = if vertical {
-            Rect::new(r.x, r.y + offset, r.w, actual.min(total.saturating_sub(offset)))
+            Rect::new(
+                r.x,
+                r.y + offset,
+                r.w,
+                actual.min(total.saturating_sub(offset)),
+            )
         } else {
-            Rect::new(r.x + offset, r.y, actual.min(total.saturating_sub(offset)), r.h)
+            Rect::new(
+                r.x + offset,
+                r.y,
+                actual.min(total.saturating_sub(offset)),
+                r.h,
+            )
         };
         rects.push(rect);
         offset += actual;

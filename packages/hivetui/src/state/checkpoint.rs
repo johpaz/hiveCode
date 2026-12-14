@@ -49,7 +49,13 @@ mod tests {
         }
 
         assert_eq!(state.entries.len(), 50);
-        assert_eq!(state.entries.first().map(|entry| entry.id.as_str()), Some("cp-5"));
-        assert_eq!(state.entries.last().map(|entry| entry.id.as_str()), Some("cp-54"));
+        assert_eq!(
+            state.entries.first().map(|entry| entry.id.as_str()),
+            Some("cp-5")
+        );
+        assert_eq!(
+            state.entries.last().map(|entry| entry.id.as_str()),
+            Some("cp-54")
+        );
     }
 }

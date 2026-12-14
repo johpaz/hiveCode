@@ -1,25 +1,23 @@
-
-
 /// Niveles jerárquicos de agentes, ordenados de arriba (orquestador) a abajo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AgentTier {
     Orchestrator = 0, // bee
-    Planning     = 1, // architecture, product_manager
-    Engineering  = 2, // backend (absorbs dba), frontend (absorbs mobile), data_scientist
-    Quality      = 3, // security, test, devops
-    Gate         = 4, // verifier, reviewer (reviewer absorbs integration)
-    OnDemand     = 5, // forensic, librarian
+    Planning = 1,     // architecture, product_manager
+    Engineering = 2,  // backend (absorbs dba), frontend (absorbs mobile), data_scientist
+    Quality = 3,      // security, test, devops
+    Gate = 4,         // verifier, reviewer (reviewer absorbs integration)
+    OnDemand = 5,     // forensic, librarian
 }
 
 impl AgentTier {
     pub fn label(self) -> &'static str {
         match self {
             AgentTier::Orchestrator => "ORCHESTRATOR",
-            AgentTier::Planning     => "PLANNING",
-            AgentTier::Engineering  => "ENGINEERING",
-            AgentTier::Quality      => "QUALITY",
-            AgentTier::Gate         => "GATE",
-            AgentTier::OnDemand     => "ON-DEMAND",
+            AgentTier::Planning => "PLANNING",
+            AgentTier::Engineering => "ENGINEERING",
+            AgentTier::Quality => "QUALITY",
+            AgentTier::Gate => "GATE",
+            AgentTier::OnDemand => "ON-DEMAND",
         }
     }
 

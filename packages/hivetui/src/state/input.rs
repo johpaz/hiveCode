@@ -149,11 +149,11 @@ impl InputState {
             self.history_index = Some(index.saturating_sub(1));
         }
 
-        if let Some(index) = self.history_index {
-            if let Some(entry) = self.history.get(index) {
-                self.buffer = entry.clone();
-                self.cursor = self.buffer.chars().count();
-            }
+        if let Some(index) = self.history_index
+            && let Some(entry) = self.history.get(index)
+        {
+            self.buffer = entry.clone();
+            self.cursor = self.buffer.chars().count();
         }
     }
 

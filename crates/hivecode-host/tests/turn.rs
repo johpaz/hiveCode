@@ -77,6 +77,16 @@ async fn fake(script: Vec<String>) -> (u16, Arc<Mutex<Vec<String>>>) {
 }
 
 fn host(port: u16, project: &Path, state: &Path, mode: Mode) -> Host {
+    host_with_programs(port, project, state, mode, vec![])
+}
+
+fn host_with_programs(
+    port: u16,
+    project: &Path,
+    state: &Path,
+    mode: Mode,
+    allowed_programs: Vec<String>,
+) -> Host {
     Host::open(HostConfig {
         db: state.join("db"),
         root: project.to_owned(),
@@ -86,7 +96,7 @@ fn host(port: u16, project: &Path, state: &Path, mode: Mode) -> Host {
         agent: "bee".into(),
         session: "s1".into(),
         max_turns: 6,
-        allowed_programs: vec![],
+        allowed_programs,
         mode,
         context_window: None,
         max_tool_calls: 50,
@@ -133,7 +143,7 @@ async fn a_turn_reads_a_file_through_the_sdk_tools_and_answers() {
 #[tokio::test]
 async fn plan_mode_blocks_writes_and_tells_the_model_why() {
     let (port, bodies) = fake(vec![
-        tool_call("fs_write", json!({"path":"nuevo.txt","content":"x"})),
+        tool_call("fs_write", json!({"path":"src/nuevo.txt","content":"x"})),
         answer("No pude escribir; dejo el plan"),
     ])
     .await;
@@ -154,7 +164,7 @@ async fn plan_mode_blocks_writes_and_tells_the_model_why() {
     .await
     .unwrap();
     assert!(
-        !project.path().join("nuevo.txt").exists(),
+        !project.path().join("src").exists(),
         "plan mode must not write"
     );
     assert!(!asked, "plan mode never asks: it refuses");
@@ -170,7 +180,7 @@ async fn plan_mode_blocks_writes_and_tells_the_model_why() {
 async fn approval_mode_asks_and_respects_the_answer() {
     for (accept, written) in [(true, true), (false, false)] {
         let (port, _) = fake(vec![
-            tool_call("fs_write", json!({"path":"nuevo.txt","content":"hola"})),
+            tool_call("fs_write", json!({"path":"src/nuevo.txt","content":"hola"})),
             answer("listo"),
         ])
         .await;
@@ -178,19 +188,189 @@ async fn approval_mode_asks_and_respects_the_answer() {
         let state = tempfile::tempdir().unwrap();
         let host = host(port, project.path(), state.path(), Mode::Approval);
         let mut asked = vec![];
+        let mut events = vec![];
         host.run(
             "Crea nuevo.txt",
-            &mut |_| {},
-            &mut |name, _| {
-                asked.push(name.to_owned());
+            &mut |event| events.push(event),
+            &mut |name, arguments| {
+                asked.push((name.to_owned(), arguments.clone()));
                 accept
             },
             &Default::default(),
         )
         .await
         .unwrap();
-        assert_eq!(asked, vec!["fs_write"]);
-        assert_eq!(project.path().join("nuevo.txt").exists(), written);
+        let arguments = json!({"path":"src/nuevo.txt","content":"hola","create_dirs":true});
+        assert_eq!(asked, vec![("fs_write".into(), arguments.clone())]);
+        assert!(events.contains(&Event::ToolStart {
+            name: "fs_write".into(),
+            arguments,
+        }));
+        assert_eq!(project.path().join("src").exists(), written);
+        if written {
+            assert_eq!(
+                std::fs::read_to_string(project.path().join("src/nuevo.txt")).unwrap(),
+                "hola"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn auto_write_creates_parent_directories_unless_explicitly_disabled() {
+    for (arguments, written) in [
+        (json!({"path":"src/deep/new.ts","content":"hola"}), true),
+        (
+            json!({"path":"src/deep/new.ts","content":"hola","create_dirs":false}),
+            false,
+        ),
+    ] {
+        let (port, bodies) = fake(vec![tool_call("fs_write", arguments), answer("listo")]).await;
+        let project = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let host = host(port, project.path(), state.path(), Mode::Auto);
+        let mut events = vec![];
+        host.run(
+            "Crea el archivo",
+            &mut |event| events.push(event),
+            &mut |_, _| panic!("auto mode never asks"),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(project.path().join("src").exists(), written);
+        if written {
+            assert_eq!(
+                std::fs::read_to_string(project.path().join("src/deep/new.ts")).unwrap(),
+                "hola"
+            );
+        } else {
+            assert!(bodies.lock().unwrap()[1].contains("parent directory does not exist"));
+        }
+        assert!(events.contains(&Event::ToolDone {
+            name: "fs_write".into(),
+            ok: written,
+        }));
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn command_done_reports_only_a_successful_exit_as_ok() {
+    let cases = [
+        (
+            json!({"program":"sh","args":["-c","exit 0"]}),
+            true,
+            Some(0),
+            Some(false),
+            None,
+        ),
+        (
+            json!({"program":"sh","args":["-c","exit 0"],"timeout_ms":180000}),
+            true,
+            Some(0),
+            Some(false),
+            None,
+        ),
+        (
+            json!({"program":"sh","args":["-c","exit 0"],"timeout_ms":600000}),
+            true,
+            Some(0),
+            Some(false),
+            None,
+        ),
+        (
+            json!({"program":"sh","args":["-c","exit 0"],"timeout_ms":600001}),
+            false,
+            None,
+            None,
+            Some("timeout_ms exceeds the policy maximum"),
+        ),
+        (
+            json!({"program":"sh","args":["-c","exit 7"]}),
+            false,
+            Some(7),
+            Some(false),
+            None,
+        ),
+        (
+            json!({"program":"sh","args":["-c","exec sleep 2"],"timeout_ms":10}),
+            false,
+            None,
+            Some(true),
+            None,
+        ),
+        (
+            json!({"program":"sh","args":["-c","kill -TERM $$"]}),
+            false,
+            None,
+            Some(false),
+            None,
+        ),
+        (
+            json!({"program":"hivecode-test-missing-executable"}),
+            false,
+            None,
+            None,
+            Some("could not start"),
+        ),
+    ];
+    for (arguments, ok, exit_code, timed_out, error) in cases {
+        let effective_timeout = arguments["timeout_ms"].as_u64().unwrap_or(180_000);
+        let (port, bodies) = fake(vec![tool_call("command_run", arguments), answer("listo")]).await;
+        let project = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let host = host_with_programs(
+            port,
+            project.path(),
+            state.path(),
+            Mode::Auto,
+            vec!["sh".into(), "hivecode-test-missing-executable".into()],
+        );
+        let mut events = vec![];
+        host.run(
+            "Ejecuta el comando",
+            &mut |event| events.push(event),
+            &mut |_, _| panic!("auto mode never asks"),
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert!(events.contains(&Event::ToolDone {
+            name: "command_run".into(),
+            ok,
+        }));
+        assert!(events.iter().any(|event| matches!(
+            event,
+            Event::ToolStart { name, arguments }
+                if name == "command_run" && arguments["timeout_ms"] == effective_timeout
+        )));
+        let bodies = bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 2);
+        let initial: Value = serde_json::from_str(&bodies[0]).unwrap();
+        let command = initial["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["function"]["name"] == "command_run")
+            .unwrap();
+        let timeout = &command["function"]["parameters"]["properties"]["timeout_ms"];
+        assert_eq!(timeout["default"], 180_000);
+        assert_eq!(timeout["maximum"], 600_000);
+        let request: Value = serde_json::from_str(&bodies[1]).unwrap();
+        let tool = request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "tool")
+            .unwrap();
+        let reply: Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+        assert_eq!(reply["exit_code"].as_i64(), exit_code);
+        assert_eq!(reply["timed_out"].as_bool(), timed_out);
+        if let Some(error) = error {
+            assert_eq!(reply["ok"], false);
+            assert!(reply["error"].as_str().unwrap().contains(error));
+        }
     }
 }
 
@@ -454,5 +634,106 @@ async fn a_run_stops_at_its_budget_and_reports_what_it_used() {
         "the third call was never made"
     );
     assert_eq!(budget_snapshot(&store, "run").unwrap()["model_calls"], 2);
+    assert!(
+        bodies.lock().unwrap()[1].contains("Recursos de la corrida"),
+        "the model sees what it has used"
+    );
     let _ = &mut host_config;
+}
+
+#[test]
+fn the_resource_note_reports_use_and_warns_near_a_limit() {
+    use hivecode_host::resource_note;
+    use std::time::Duration;
+    let snapshot = |model_calls: u64| {
+        json!({
+            "policy": {"max_model_calls": 100, "max_tool_calls": 2000,
+                       "max_total_output_tokens": 1_000_000, "max_run_ms": null},
+            "deadline_unix_ms": null,
+            "model_calls": model_calls, "tool_calls": 10, "output_tokens": 5000,
+        })
+    };
+    let calm = resource_note(&snapshot(10), Duration::from_secs(185));
+    assert!(calm.contains("3 min transcurridos"), "{calm}");
+    assert!(calm.contains("llamadas al modelo 10/100"), "{calm}");
+    assert!(!calm.contains("Cerca del límite"), "{calm}");
+    let tight = resource_note(&snapshot(85), Duration::from_secs(0));
+    assert!(
+        tight.contains("Cerca del límite de llamadas al modelo"),
+        "{tight}"
+    );
+}
+
+#[tokio::test]
+async fn a_provider_that_is_still_loading_the_model_is_waited_for_not_failed() {
+    let loading =
+        "HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+    let (port, bodies) = fake(vec![loading.to_owned(), answer("ya cargó")]).await;
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let host = host(port, project.path(), state.path(), Mode::Plan);
+    let mut waiting = 0;
+    let reply = host
+        .run(
+            "hola",
+            &mut |e| {
+                if matches!(e, Event::Waiting { .. }) {
+                    waiting += 1;
+                }
+            },
+            &mut |_, _| false,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(reply, "ya cargó");
+    assert_eq!(waiting, 1, "the person is told the host is waiting");
+    assert_eq!(
+        bodies.lock().unwrap().len(),
+        2,
+        "the same request was sent again"
+    );
+}
+
+#[tokio::test]
+async fn an_attached_image_reaches_the_model_once_and_only_on_the_next_turn() {
+    // A 1x1 PNG.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+    let (port, bodies) = fake(vec![answer("veo un pixel"), answer("sin imagen")]).await;
+    let project = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let host = host(port, project.path(), state.path(), Mode::Plan);
+    host.attach(vec![
+        json!({"kind": "image", "media_type": "image/png", "data": png}),
+    ]);
+    let first = host
+        .run(
+            "qué ves",
+            &mut |_| {},
+            &mut |_, _| false,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first, "veo un pixel");
+    let second = host
+        .run(
+            "y ahora",
+            &mut |_| {},
+            &mut |_, _| false,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second, "sin imagen");
+    let bodies = bodies.lock().unwrap();
+    assert!(
+        bodies[0].contains("image_url") && bodies[0].contains("data:image/png;base64,"),
+        "the first request carries the image: {}",
+        &bodies[0][..bodies[0].len().min(400)]
+    );
+    assert!(
+        bodies[1].contains("data:image/png;base64,"),
+        "the conversation keeps the image the person sent"
+    );
 }

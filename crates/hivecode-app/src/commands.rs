@@ -37,6 +37,286 @@ fn pairs(values: Vec<String>, flag: &str) -> Result<Vec<(String, String)>, Strin
         .collect()
 }
 
+fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
+    let before = args.len();
+    args.retain(|a| a != name);
+    args.len() != before
+}
+
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+/// A GET to a provider's API with the key hivecode keeps for it (the key goes only to that URL and is
+/// never printed). `route` turns the provider's base URL into the URL to ask. Returns the provider,
+/// its base URL, the status and the body.
+fn authed_get(
+    config: &Config,
+    name: Option<&str>,
+    route: impl FnOnce(&str) -> String,
+) -> Result<(hivecode_config::Resolved, String, u16, String), Failure> {
+    let resolved = config
+        .resolve(name)?
+        .ok_or("sin proveedor: hivecode provider models NOMBRE")?;
+    let base = resolved
+        .provider
+        .base_url
+        .clone()
+        .or_else(|| {
+            let id = resolved.provider.preset.as_deref()?;
+            hive_agent_core::provider::presets()
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.base_url.to_string())
+        })
+        .ok_or("el proveedor no tiene base_url ni preset")?;
+    let env = |n: &str| std::env::var(n).ok();
+    let key = find_key(Some(&resolved), default_secrets(&env).as_ref(), &env)
+        .map(|(k, _)| k)
+        .ok_or_else(|| {
+            format!(
+                "sin clave para `{}` (hivecode provider key {})",
+                resolved.name, resolved.name
+            )
+        })?;
+    let url = route(base.trim_end_matches('/'));
+    let (status, body) = std::thread::spawn(move || -> Result<(u16, String), String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            let response = reqwest::Client::new()
+                .get(&url)
+                .bearer_auth(&key)
+                .timeout(std::time::Duration::from_secs(20))
+                .send()
+                .await
+                .map_err(|e| e.without_url().to_string())?;
+            let status = response.status().as_u16();
+            let body = response.text().await.map_err(|e| e.to_string())?;
+            Ok((status, body))
+        })
+    })
+    .join()
+    .map_err(|_| "la consulta falló")??;
+    Ok((resolved, base, status, body))
+}
+
+/// Makes a HiveAgents backend load `model` and waits until it is ready, so the first message does not
+/// have to. HiveAgents serves one model at a time and loads it only when asked (`POST /api/load`);
+/// `GET /api/status` says what is loaded. `progress` gets the seconds waited, about once a second, and
+/// what the backend last answered when it refused the load (so the person can see why it waits).
+/// Other providers have nothing to load: it returns at once. Gives up after ten minutes.
+/// Tokens of context a HiveAgents model is loaded with when nothing says otherwise.
+pub const DEFAULT_LOAD_CONTEXT: u64 = 50_000;
+
+pub fn hiveagents_load(
+    config: &Config,
+    name: &str,
+    model: &str,
+    context: Option<u64>,
+    progress: &mut (dyn FnMut(u64, Option<&str>) + Send),
+) -> Result<(), Failure> {
+    // It runs on a thread of its own: it needs a runtime of its own, and a thread that already belongs
+    // to one (a task, `spawn_blocking`, or the CLI's `main`) cannot start another.
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| hiveagents_load_here(config, name, model, context, progress))
+            .join()
+            .unwrap_or_else(|_| Err("la carga del modelo falló".into()))
+    })
+}
+
+fn hiveagents_load_here(
+    config: &Config,
+    name: &str,
+    model: &str,
+    context: Option<u64>,
+    progress: &mut (dyn FnMut(u64, Option<&str>) + Send),
+) -> Result<(), Failure> {
+    let resolved = config
+        .resolve(Some(name))?
+        .ok_or_else(|| format!("no hay proveedor `{name}`"))?;
+    if resolved.provider.preset.as_deref() != Some("hiveagents") {
+        return Ok(());
+    }
+    let base = resolved
+        .provider
+        .base_url
+        .clone()
+        .or_else(|| {
+            hive_agent_core::provider::presets()
+                .iter()
+                .find(|p| p.id == "hiveagents")
+                .map(|p| p.base_url.to_string())
+        })
+        .ok_or("el proveedor no tiene URL")?;
+    let api = base.trim_end_matches('/');
+    let api = api.strip_suffix("/v1").unwrap_or(api).to_owned();
+    let env = |n: &str| std::env::var(n).ok();
+    let key = find_key(Some(&resolved), default_secrets(&env).as_ref(), &env)
+        .map(|(k, _)| k)
+        .ok_or_else(|| format!("sin clave para `{name}` (hivecode provider key {name})"))?;
+    let model = model
+        .strip_prefix("hiveagents/")
+        .unwrap_or(model)
+        .to_owned();
+    // The config of the load. With nothing of the person's own (no context size, no vision projector)
+    // none is sent and the backend loads the model with its recommended one. Otherwise the backend's
+    // own `recommendedConfig` (`/api/models`: ngl, kvType, flash attention, MTP...) is the base and
+    // only what the person set is put on top, so naming a projector does not drop the rest.
+    // The server recommends a small window (8192 for Qwen4): an agent's prompt, tools and the files
+    // it reads do not fit and every answer is cut off. Unless the person chose one, ask for the
+    // window the SDK's own managed provider uses.
+    let known = resolved.provider.limits.get(&model).copied();
+    let context = context
+        .or(resolved.provider.context_window)
+        .or(known.and_then(|l| l.context_window))
+        .or(Some(DEFAULT_LOAD_CONTEXT));
+    let mmproj = resolved.provider.mmproj.get(&model).cloned();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    runtime.block_on(async {
+        let client = reqwest::Client::new();
+        let status = || async {
+            let reply = client
+                .get(format!("{api}/api/status"))
+                .bearer_auth(&key)
+                .timeout(std::time::Duration::from_secs(5))
+                .send()
+                .await;
+            // An unreachable or still-starting backend is "nothing loaded yet", as the SDK reads it.
+            match reply {
+                Ok(r) if r.status().is_success() => {
+                    r.json::<serde_json::Value>().await.unwrap_or_default()
+                }
+                _ => serde_json::Value::Null,
+            }
+        };
+        let load_config: Option<serde_json::Value> = if context.is_some() || mmproj.is_some() {
+            let listed = match client
+                .get(format!("{api}/api/models"))
+                .bearer_auth(&key)
+                .timeout(std::time::Duration::from_secs(10))
+                .send()
+                .await
+            {
+                Ok(r) if r.status().is_success() => {
+                    r.json::<serde_json::Value>().await.unwrap_or_default()
+                }
+                _ => serde_json::Value::Null,
+            };
+            let rows = listed.as_array().or(listed["models"].as_array());
+            let mut config = rows
+                .and_then(|rows| rows.iter().find(|m| m["name"] == model.as_str()))
+                .and_then(|m| m["recommendedConfig"].as_object().cloned())
+                .unwrap_or_default();
+            if let Some(ctx) = context {
+                config.insert("ctx".into(), ctx.into());
+            }
+            if let Some(path) = &mmproj {
+                config.insert("mmproj".into(), path.clone().into());
+            }
+            Some(serde_json::Value::Object(config))
+        } else {
+            None
+        };
+        let started = std::time::Instant::now();
+        let deadline = std::time::Duration::from_secs(600);
+        let mut asked = false;
+        let mut refusal: Option<String> = None;
+        let mut next_ask = std::time::Instant::now();
+        let mut backoff = std::time::Duration::from_secs(3);
+        loop {
+            let now = status().await;
+            let loaded = now["loaded"].as_bool() == Some(true);
+            let loading = now["loading"].as_bool() == Some(true);
+            if loaded && !loading && (now["model"]["name"] == model.as_str() || asked) {
+                return Ok(());
+            }
+            if let Some(error) = now["error"].as_str().filter(|e| !e.is_empty())
+                && !loading
+                && asked
+            {
+                return Err(format!("el servidor no pudo cargar {model}: {error}").into());
+            }
+            if started.elapsed() >= deadline {
+                return Err(match &refusal {
+                    Some(why) => {
+                        format!("{model} no se cargó tras 10 minutos; el servidor responde {why}")
+                    }
+                    None => format!("{model} no estuvo listo tras 10 minutos"),
+                }
+                .into());
+            }
+            if !asked && !loading && std::time::Instant::now() >= next_ask {
+                let reply = client
+                    .post(format!("{api}/api/load"))
+                    .bearer_auth(&key)
+                    .json(&match &load_config {
+                        Some(config) => serde_json::json!({"model": model, "config": config}),
+                        None => serde_json::json!({"model": model}),
+                    })
+                    .timeout(std::time::Duration::from_secs(90))
+                    .send()
+                    .await;
+                match reply {
+                    // The load was taken, or it is slow to answer: only the status says when it ends.
+                    Ok(r) if r.status().is_success() => asked = true,
+                    Err(e) if e.is_timeout() => asked = true,
+                    // Refused for now (busy, or a gateway status): ask again later, and say why.
+                    Ok(r) if matches!(r.status().as_u16(), 409 | 502 | 503 | 504) => {
+                        let code = r.status().as_u16();
+                        let text = r.text().await.unwrap_or_default();
+                        let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                        refusal = Some(format!(
+                            "HTTP {code}: {}",
+                            text.chars().take(160).collect::<String>()
+                        ));
+                        next_ask = std::time::Instant::now() + backoff;
+                        backoff = (backoff * 2).min(std::time::Duration::from_secs(30));
+                    }
+                    Ok(r) => {
+                        return Err(
+                            format!("{api}/api/load respondió {}", r.status().as_u16()).into()
+                        );
+                    }
+                    Err(e) => return Err(e.without_url().to_string().into()),
+                }
+            }
+            progress(started.elapsed().as_secs(), refusal.as_deref());
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    })
+}
+
+/// Asks a provider's API which models it offers (`GET <base_url>/models`). Returns the provider, the
+/// URL used and the model ids.
+pub fn fetch_models(
+    config: &Config,
+    name: Option<&str>,
+) -> Result<(hivecode_config::Resolved, String, Vec<String>), Failure> {
+    let (resolved, base, status, body) = authed_get(config, name, |base| format!("{base}/models"))?;
+    if status != 200 {
+        return Err(format!(
+            "{base}/models respondió {status}: {}",
+            body.chars().take(200).collect::<String>()
+        )
+        .into());
+    }
+    let value: serde_json::Value = serde_json::from_str(&body)?;
+    let list = value["data"]
+        .as_array()
+        .or(value.as_array())
+        .ok_or("la respuesta no trae una lista de modelos")?;
+    let ids = list
+        .iter()
+        .filter_map(|m| m["id"].as_str().or(m.as_str()).map(str::to_owned))
+        .collect();
+    Ok((resolved, base, ids))
+}
+
 pub fn provider(mut args: Vec<String>) -> Res {
     let home = home();
     let sub = if args.is_empty() {
@@ -44,7 +324,30 @@ pub fn provider(mut args: Vec<String>) -> Res {
     } else {
         args.remove(0)
     };
+    if sub != "import-legacy" {
+        announce_legacy_import(&home);
+    }
     match sub.as_str() {
+        "import-legacy" => {
+            if !crate::legacy::available(&home) {
+                return Err(format!(
+                    "no hay datos de la versión anterior en {}",
+                    home.join("data/hivedb").display()
+                )
+                .into());
+            }
+            let replace = args.iter().any(|a| a == "--force");
+            let legacy = crate::legacy::run(&home, replace)?;
+            println!("{}", crate::legacy::describe(&legacy));
+            for (id, why) in &legacy.skipped {
+                println!("  - {id}: {why}");
+            }
+            if !replace {
+                println!(
+                    "(Los que ya estaban en config.json se conservan; --force los reemplaza.)"
+                );
+            }
+        }
         "list" => {
             let config = Config::load(&home)?;
             if config.providers.is_empty() {
@@ -73,6 +376,107 @@ pub fn provider(mut args: Vec<String>) -> Res {
                 );
             }
         }
+        "models" => {
+            // The models the provider's own API offers (GET <base_url>/models), with the key hivecode
+            // already keeps for it. The key is only sent to that provider; it is never printed.
+            let save = take_flag(&mut args, "--save");
+            let name = (!args.is_empty()).then(|| args.remove(0));
+            let mut config = Config::load(&home)?;
+            let (resolved, base, ids) = fetch_models(&config, name.as_deref())?;
+            let configured = resolved.provider.model.clone();
+            println!("{} · {base} · {} modelo(s)", resolved.name, ids.len());
+            for id in &ids {
+                println!(
+                    "{} {id}",
+                    if configured.as_deref() == Some(id) {
+                        "●"
+                    } else {
+                        " "
+                    }
+                );
+            }
+            if let Some(model) = &configured
+                && !ids.contains(model)
+            {
+                println!("⚠ el modelo configurado `{model}` no está en la lista");
+            }
+            if save {
+                config
+                    .providers
+                    .get_mut(&resolved.name)
+                    .ok_or("el proveedor desapareció")?
+                    .models = ids;
+                config.save(&home)?;
+                println!("Lista guardada: la TUI la muestra en Proveedores → Modelos.");
+            }
+        }
+        "status" => {
+            // What a HiveAgents backend has loaded right now (`GET /api/status`, read only).
+            let config = Config::load(&home)?;
+            let name = (!args.is_empty()).then(|| args.remove(0));
+            let (resolved, _, status, body) = authed_get(&config, name.as_deref(), |base| {
+                format!("{}/api/status", base.strip_suffix("/v1").unwrap_or(base))
+            })?;
+            println!("{} · /api/status · HTTP {status}", resolved.name);
+            match serde_json::from_str::<serde_json::Value>(&body) {
+                Ok(value) => println!("{}", serde_json::to_string_pretty(&value)?),
+                Err(_) => println!("{}", body.chars().take(500).collect::<String>()),
+            }
+        }
+        "limits" => {
+            // Reads each model's context window and output limit from the model catalog of the
+            // previous version's database and keeps them in the configuration.
+            let found = crate::legacy::sync_limits(&home)?;
+            println!("límites de {found} modelo(s) leídos de la base de modelos");
+        }
+        "load" => {
+            // Asks a HiveAgents backend to load a model and waits for it, printing what the backend
+            // answers. The same load the TUI does when a model is chosen, for use from a terminal.
+            let config = Config::load(&home)?;
+            let name = (!args.is_empty()).then(|| args.remove(0));
+            let resolved = config
+                .resolve(name.as_deref())?
+                .ok_or("sin proveedor: hivecode provider load NOMBRE [MODELO]")?;
+            let model = (!args.is_empty())
+                .then(|| args.remove(0))
+                .or(resolved.provider.model.clone())
+                .ok_or("indica el modelo: hivecode provider load NOMBRE MODELO")?;
+            println!("{} · cargando {model}…", resolved.name);
+            let (mut said, mut shown) = (String::new(), 0);
+            hiveagents_load(&config, &resolved.name, &model, None, &mut |secs, why| {
+                if let Some(why) = why
+                    && said != why
+                {
+                    said = why.to_owned();
+                    println!("  el servidor responde: {why}");
+                }
+                if secs >= shown + 5 {
+                    shown = secs;
+                    println!("  … {secs} s");
+                }
+            })?;
+            println!("✓ {model} cargado");
+        }
+        "get" => {
+            // A read-only GET to a provider's own API with its key, for diagnosis: the route is
+            // relative to the server (`/api/models`), not to `/v1`. The key is never printed.
+            let config = Config::load(&home)?;
+            let name = (!args.is_empty()).then(|| args.remove(0));
+            let route = (!args.is_empty())
+                .then(|| args.remove(0))
+                .ok_or("uso: hivecode provider get NOMBRE /ruta")?;
+            if !route.starts_with('/') || route.contains("..") {
+                return Err("la ruta empieza por / y no lleva ..".into());
+            }
+            let (resolved, _, status, body) = authed_get(&config, name.as_deref(), |base| {
+                format!("{}{route}", base.strip_suffix("/v1").unwrap_or(base))
+            })?;
+            println!("{} · {route} · HTTP {status}", resolved.name);
+            match serde_json::from_str::<serde_json::Value>(&body) {
+                Ok(value) => println!("{}", serde_json::to_string_pretty(&value)?),
+                Err(_) => println!("{}", body.chars().take(2000).collect::<String>()),
+            }
+        }
         "presets" => {
             for preset in hive_agent_core::provider::presets() {
                 println!("{:<16} {:<18} {}", preset.id, preset.kind, preset.base_url);
@@ -99,6 +503,7 @@ pub fn provider(mut args: Vec<String>) -> Res {
                     .transpose()
                     .map_err(|_| "--context-window: número de tokens")?,
                 key_env: take(&mut args, "--key-env")?,
+                ..Default::default()
             };
             if let Some(extra) = args.first() {
                 return Err(format!("argumento inesperado: {extra}").into());
@@ -622,6 +1027,7 @@ pub fn onboard() -> Res {
         model: Some(model),
         context_window,
         key_env: None,
+        ..Default::default()
     };
     let home = home();
     let mut config = Config::load(&home)?;
@@ -725,7 +1131,7 @@ pub fn skill(mut args: Vec<String>) -> hivecode_host::Result<()> {
     Ok(())
 }
 
-/// Aggregates runs by route (`conversation`, `scoped`, `feature`, or `plain` for a run without the harness).
+/// Aggregates runs by route (`plain` for every run since the harness was removed; older runs keep their route).
 pub fn run_stats(runs: &[hivecode_store::RunDoc]) -> serde_json::Value {
     use serde_json::{Value, json};
     use std::collections::BTreeMap;
@@ -826,7 +1232,7 @@ fn role_stats(runs: &[hivecode_store::RunDoc]) -> serde_json::Value {
     let out: serde_json::Map<String, serde_json::Value> = roles
         .into_iter()
         .map(|(role, (n, tools))| {
-            let loaded: BTreeSet<&str> = hivecode_swarm::profiles::find(role).map(|p| p.tools.into_iter().collect()).unwrap_or_default();
+            let loaded: BTreeSet<&str> = crate::profiles::find(role).map(|p| p.tools.into_iter().collect()).unwrap_or_default();
             let called: BTreeSet<&str> = tools.keys().copied().collect();
             let mut used: Vec<_> = tools.iter().map(|(t, (r, c))| (*t, *r, *c)).collect();
             used.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)).then(a.0.cmp(b.0)));
@@ -853,7 +1259,7 @@ fn print_roles(report: &serde_json::Value) {
     let Some(roles) = report["roles"].as_object().filter(|r| !r.is_empty()) else {
         return;
     };
-    println!("\nUso de herramientas por rol (corridas con --swarm):");
+    println!("\nUso de herramientas por agente :");
     for (role, r) in roles {
         let used: Vec<String> = r["used"]
             .as_array()
@@ -923,9 +1329,204 @@ fn print_routes(report: &serde_json::Value) {
         );
         if g["runs_with_budget"].as_u64().unwrap_or(0) < g["runs"].as_u64().unwrap_or(0) {
             println!(
-                "  (el presupuesto solo se mide en corridas con --swarm o con límites HIVECODE_BUDGET_*: {} de {})",
+                "  (el presupuesto solo se mide en corridas con límites HIVECODE_BUDGET_*: {} de {})",
                 g["runs_with_budget"], g["runs"]
             );
         }
+    }
+}
+
+/// First start with the previous hivecode's data and no settings of ours: imports once and says so.
+pub fn announce_legacy_import(home: &std::path::Path) {
+    match crate::legacy::auto(home) {
+        Some(Ok(legacy)) => eprintln!("· {}", crate::legacy::describe(&legacy)),
+        Some(Err(error)) => {
+            eprintln!("⚠ no pude importar la configuración de la versión anterior: {error}")
+        }
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    fn config(preset: &str, port: u16) -> Config {
+        let mut config = Config::default();
+        config
+            .add(
+                "p",
+                ProviderConfig {
+                    preset: Some(preset.into()),
+                    base_url: Some(format!("http://127.0.0.1:{port}/v1")),
+                    model: Some("m1".into()),
+                    // PATH always exists, so it stands in for a key variable without touching the env.
+                    key_env: Some("PATH".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        config
+    }
+
+    #[test]
+    fn it_asks_the_backend_to_load_the_model_and_waits_until_it_is_ready() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let posted = Arc::new(AtomicBool::new(false));
+        let seen = posted.clone();
+        let sent = Arc::new(std::sync::Mutex::new(String::new()));
+        let sent_body = sent.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut socket = stream.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).unwrap();
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let body = if request.starts_with("GET /api/models") {
+                    r#"[{"name":"m1","recommendedConfig":{"ngl":-1,"ctx":8192,"kvType":"f16"}}]"#
+                } else if request.starts_with("POST /api/load") {
+                    seen.store(true, Ordering::SeqCst);
+                    *sent_body.lock().unwrap() = request.clone();
+                    r#"{"success":true}"#
+                } else if seen.load(Ordering::SeqCst) {
+                    r#"{"loaded":true,"loading":false,"model":{"name":"m1"}}"#
+                } else {
+                    r#"{"loaded":false,"loading":false,"model":null}"#
+                };
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let mut ticks = 0;
+        let mut config = config("hiveagents", port);
+        config
+            .providers
+            .get_mut("p")
+            .unwrap()
+            .mmproj
+            .insert("m1".into(), "/data/models/m1/mmproj-F16.gguf".into());
+        hiveagents_load(&config, "p", "m1", None, &mut |_, _| ticks += 1).unwrap();
+        assert!(posted.load(Ordering::SeqCst), "the load was requested");
+        assert!(ticks >= 1, "the loader was told it is waiting");
+        let request = sent.lock().unwrap().clone();
+        assert!(
+            request.contains(r#""mmproj":"/data/models/m1/mmproj-F16.gguf""#),
+            "the projector is named: {request}"
+        );
+        assert!(
+            request.contains(r#""ctx":50000"#),
+            "a window big enough for an agent replaces the recommended 8192: {request}"
+        );
+        assert!(
+            request.contains(r#""ngl":-1"#) && request.contains(r#""kvType":"f16""#),
+            "the recommended config is the base: {request}"
+        );
+    }
+
+    #[test]
+    fn a_refused_load_is_retried_later_and_the_reason_is_reported() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let loads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = loads.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut socket = stream.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).unwrap();
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                let (code, body) = if request.starts_with("POST /api/load") {
+                    if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                        ("409 Conflict", r#"{"error":"backend busy: lease held"}"#)
+                    } else {
+                        ("200 OK", r#"{"success":true}"#)
+                    }
+                } else if count.load(Ordering::SeqCst) >= 2 {
+                    (
+                        "200 OK",
+                        r#"{"loaded":true,"loading":false,"model":{"name":"m1"}}"#,
+                    )
+                } else {
+                    ("200 OK", r#"{"loaded":false,"loading":false,"model":null}"#)
+                };
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 {code}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let mut reasons: Vec<String> = vec![];
+        hiveagents_load(
+            &config("hiveagents", port),
+            "p",
+            "m1",
+            None,
+            &mut |_, why| {
+                if let Some(why) = why {
+                    reasons.push(why.to_owned());
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            loads.load(Ordering::SeqCst),
+            2,
+            "asked again after the refusal, not every second"
+        );
+        assert!(
+            reasons
+                .iter()
+                .any(|r| r.contains("409") && r.contains("lease held")),
+            "the person is told why it waits: {reasons:?}"
+        );
+    }
+
+    #[test]
+    fn it_can_be_called_from_inside_a_runtime_without_panicking() {
+        // A run calls it from `spawn_blocking`, the CLI from `main`: both already belong to a runtime.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut socket = stream.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).unwrap();
+                let body = r#"{"loaded":true,"loading":false,"model":{"name":"m1"}}"#;
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let config = config("hiveagents", port);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            // Directly on a runtime thread, and from a blocking task.
+            hiveagents_load(&config, "p", "m1", None, &mut |_, _| {}).unwrap();
+            let config = config.clone();
+            tokio::task::spawn_blocking(move || {
+                hiveagents_load(&config, "p", "m1", None, &mut |_, _| {})
+            })
+            .await
+            .unwrap()
+            .unwrap();
+        });
+    }
+
+    #[test]
+    fn a_provider_that_is_not_hiveagents_has_nothing_to_load() {
+        // Nothing listens on this port: it must not even try.
+        hiveagents_load(&config("deepseek", 9), "p", "m1", None, &mut |_, _| {}).unwrap();
     }
 }

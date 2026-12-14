@@ -1,5 +1,5 @@
 use crate::{
-    term::{Canvas, Rect, Style, AMBER_DIM, BG_ELEVATED, DIM, SECONDARY, WHITE},
+    term::{AMBER_DIM, BG_ELEVATED, Canvas, DIM, Rect, SECONDARY, Style, WHITE},
     ui::text::{cell_width, ellipsize_cells},
 };
 
@@ -26,15 +26,27 @@ pub struct TableColumn {
 
 impl TableColumn {
     pub fn fixed(header: impl Into<String>, width: u16, align: TableAlign) -> Self {
-        Self { header: header.into(), width: TableWidth::Fixed(width), align }
+        Self {
+            header: header.into(),
+            width: TableWidth::Fixed(width),
+            align,
+        }
     }
 
     pub fn fill(header: impl Into<String>, weight: u16, align: TableAlign) -> Self {
-        Self { header: header.into(), width: TableWidth::Fill(weight.max(1)), align }
+        Self {
+            header: header.into(),
+            width: TableWidth::Fill(weight.max(1)),
+            align,
+        }
     }
 
     pub fn percent(header: impl Into<String>, percent: u16, align: TableAlign) -> Self {
-        Self { header: header.into(), width: TableWidth::Percent(percent.min(100)), align }
+        Self {
+            header: header.into(),
+            width: TableWidth::Percent(percent.min(100)),
+            align,
+        }
     }
 }
 
@@ -46,7 +58,10 @@ pub struct TableCell {
 
 impl TableCell {
     pub fn new(text: impl Into<String>, style: Style) -> Self {
-        Self { text: text.into(), style }
+        Self {
+            text: text.into(),
+            style,
+        }
     }
 }
 
@@ -123,7 +138,16 @@ pub fn render_data_table(
             canvas.fill_rect(Rect::new(body.x, y, body.w, 1), ' ', style);
         }
         if let Some(row) = rows.get(row_idx) {
-            render_row(canvas, body.x, y, body.w, columns, &widths, row, state.selected.filter(|idx| *idx == row_idx));
+            render_row(
+                canvas,
+                body.x,
+                y,
+                body.w,
+                columns,
+                &widths,
+                row,
+                state.selected.filter(|idx| *idx == row_idx),
+            );
         }
     }
 }
@@ -144,7 +168,10 @@ fn render_row(
         if width == 0 || cx >= x.saturating_add(total_w) {
             break;
         }
-        let cell = row.get(idx).cloned().unwrap_or_else(|| TableCell::new("", Style::new().fg(SECONDARY)));
+        let cell = row
+            .get(idx)
+            .cloned()
+            .unwrap_or_else(|| TableCell::new("", Style::new().fg(SECONDARY)));
         let text = ellipsize_cells(&cell.text, width as usize);
         let text_w = cell_width(&text) as u16;
         let offset = match column.align {
@@ -153,7 +180,10 @@ fn render_row(
             TableAlign::Right => width.saturating_sub(text_w),
         };
         let style = if selected.is_some() {
-            Style { bg: BG_ELEVATED, ..cell.style }
+            Style {
+                bg: BG_ELEVATED,
+                ..cell.style
+            }
         } else {
             cell.style
         };
@@ -198,10 +228,10 @@ fn resolve_widths(total_w: u16, columns: &[TableColumn]) -> Vec<u16> {
     }
 
     let used_after: u32 = widths.iter().map(|v| *v as u32).sum();
-    if used_after < available as u32 {
-        if let Some(last) = widths.iter_mut().rev().find(|w| **w > 0) {
-            *last = last.saturating_add((available as u32 - used_after).min(u16::MAX as u32) as u16);
-        }
+    if used_after < available as u32
+        && let Some(last) = widths.iter_mut().rev().find(|w| **w > 0)
+    {
+        *last = last.saturating_add((available as u32 - used_after).min(u16::MAX as u32) as u16);
     }
 
     widths
@@ -223,20 +253,22 @@ mod tests {
             TableColumn::fill("Name", 1, TableAlign::Left),
             TableColumn::fixed("N", 4, TableAlign::Right),
         ];
-        let rows = vec![
-            vec![
-                TableCell::new("ok", Style::new().fg(WHITE)),
-                TableCell::new("backend worker", Style::new().fg(SECONDARY)),
-                TableCell::new("10", Style::new().fg(SECONDARY)),
-            ],
-        ];
+        let rows = vec![vec![
+            TableCell::new("ok", Style::new().fg(WHITE)),
+            TableCell::new("backend worker", Style::new().fg(SECONDARY)),
+            TableCell::new("10", Style::new().fg(SECONDARY)),
+        ]];
 
         render_data_table(
             &mut canvas,
             Rect::new(0, 0, 40, 5),
             &columns,
             &rows,
-            TableState { selected: Some(0), scroll: 0, hscroll: 0 },
+            TableState {
+                selected: Some(0),
+                scroll: 0,
+                hscroll: 0,
+            },
             &DataTable::default(),
         );
 

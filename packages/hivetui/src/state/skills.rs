@@ -94,7 +94,9 @@ impl SkillCard {
 
     /// ¿La recomienda este rol?
     pub fn prefers_role(&self, role: &str) -> bool {
-        self.preferida_por.iter().any(|r| r.eq_ignore_ascii_case(role))
+        self.preferida_por
+            .iter()
+            .any(|r| r.eq_ignore_ascii_case(role))
     }
 }
 
@@ -182,17 +184,34 @@ mod tests {
     fn an_agent_with_none_of_the_tools_sees_it_blocked() {
         // El caso que motiva la vista: ofrecer una skill cuyas tools el agente
         // no tiene es peor que no ofrecerla.
-        let s = card("browser_automate", &["browser_click", "browser_fill"], false);
+        let s = card(
+            "browser_automate",
+            &["browser_click", "browser_fill"],
+            false,
+        );
         assert_eq!(s.fit_for(&tools(&["fs_read"])), SkillFit::Blocked);
-        assert_eq!(s.missing_tools(&tools(&["fs_read"])), vec!["browser_click", "browser_fill"]);
+        assert_eq!(
+            s.missing_tools(&tools(&["fs_read"])),
+            vec!["browser_click", "browser_fill"]
+        );
     }
 
     #[test]
     fn an_agent_with_some_of_the_tools_can_discover_the_rest() {
-        let s = card("browser_automate", &["browser_click", "browser_fill"], false);
-        assert_eq!(s.fit_for(&tools(&["fs_read", "browser_click"])), SkillFit::Discoverable);
+        let s = card(
+            "browser_automate",
+            &["browser_click", "browser_fill"],
+            false,
+        );
+        assert_eq!(
+            s.fit_for(&tools(&["fs_read", "browser_click"])),
+            SkillFit::Discoverable
+        );
         // Solo falta una.
-        assert_eq!(s.missing_tools(&tools(&["browser_click"])), vec!["browser_fill"]);
+        assert_eq!(
+            s.missing_tools(&tools(&["browser_click"])),
+            vec!["browser_fill"]
+        );
     }
 
     #[test]
@@ -211,11 +230,22 @@ mod tests {
         let lib = SkillLibrary {
             skills: vec![
                 card("a", &[], false),
-                { let mut c = card("b", &[], false); c.category = "web".into(); c },
-                { let mut c = card("d", &[], false); c.category = "code".into(); c },
+                {
+                    let mut c = card("b", &[], false);
+                    c.category = "web".into();
+                    c
+                },
+                {
+                    let mut c = card("d", &[], false);
+                    c.category = "code".into();
+                    c
+                },
             ],
         };
-        assert_eq!(lib.categories(), vec!["code".to_string(), "web".to_string()]);
+        assert_eq!(
+            lib.categories(),
+            vec!["code".to_string(), "web".to_string()]
+        );
         assert_eq!(lib.by_category("code").len(), 2);
         assert!(lib.by_category("nada").is_empty());
     }

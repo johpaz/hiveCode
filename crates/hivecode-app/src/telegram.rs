@@ -104,7 +104,6 @@ async fn reply(client: &reqwest::Client, token: &str, chat: &Value, text: &str) 
 pub struct Options {
     pub mode: String,
     pub root: PathBuf,
-    pub swarm: bool,
     pub timeout: Duration,
 }
 
@@ -117,9 +116,6 @@ async fn run_task(task: &str, options: &Options) -> String {
     command
         .args(["run", "--headless", "--mode", &options.mode, "--root"])
         .arg(&options.root);
-    if options.swarm {
-        command.arg("--swarm");
-    }
     command
         .arg(task)
         .stdin(Stdio::null())
@@ -207,7 +203,7 @@ async fn handle(
     }
     match command {
         "/start" | "/help" => {
-            reply(client, token, chat, &format!("hivecode por Telegram. Escribe una tarea y la hago (modo {}{}). /myid muestra tu ID.", options.mode, if options.swarm { ", enjambre" } else { "" })).await
+            reply(client, token, chat, &format!("hivecode por Telegram. Escribe una tarea y la hago (modo {}). /myid muestra tu ID.", options.mode)).await
         }
         _ if text.trim().is_empty() => {}
         _ => {
@@ -303,11 +299,6 @@ async fn daemon(mut args: Vec<String>, store: &dyn Secrets) -> Res {
         .position(|a| a == "--backlog")
         .map(|i| args.remove(i))
         .is_some();
-    let swarm = args
-        .iter()
-        .position(|a| a == "--swarm")
-        .map(|i| args.remove(i))
-        .is_some();
     let mode = take(&mut args, "--mode")?.unwrap_or_else(|| "plan".into());
     if !matches!(mode.as_str(), "plan" | "auto") {
         return Err("el modo es `plan` (solo lectura, por defecto) o `auto`: `approval` no tiene a quién preguntar por Telegram".into());
@@ -342,7 +333,6 @@ async fn daemon(mut args: Vec<String>, store: &dyn Secrets) -> Res {
     let options = Options {
         mode,
         root,
-        swarm,
         timeout: Duration::from_secs(minutes * 60),
     };
     let client = reqwest::Client::builder()

@@ -24,35 +24,28 @@ jobs:
           - { os: macos-13,         artifact: hivecode-macos-x64 }
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: hiveCode
-      - uses: actions/checkout@v4
-        with:
-          repository: johpaz/hiveSDK-Rust
-          path: hiveRust/hiveSDK-Rust
-          token: ${{ secrets.SDK_TOKEN || github.token }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.0"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            hiveCode
-            hiveCode/packages/hivetui
+            .
+            packages/hivetui
+      - name: libdbus (llavero del sistema)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - name: Pruebas
-        working-directory: hiveCode
         run: |
           git config --global user.email ci@example.com && git config --global user.name ci
           cargo build --locked --manifest-path packages/hivetui/Cargo.toml
           cargo test --workspace --locked
       - name: Binario
-        working-directory: hiveCode
         run: |
           scripts/build-rust.sh
           cp dist/hivecode-rust-* "dist/${{ matrix.artifact }}"
           (cd dist && sha256sum "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256" 2>/dev/null || shasum -a 256 "${{ matrix.artifact }}" > "${{ matrix.artifact }}.sha256")
       - name: Arranca sin dependencias
-        working-directory: hiveCode
         run: |
           H=$(mktemp -d)
           HIVE_HOME="$H" "dist/${{ matrix.artifact }}" --version
@@ -61,8 +54,8 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: |
-            hiveCode/dist/${{ matrix.artifact }}
-            hiveCode/dist/${{ matrix.artifact }}.sha256
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
 
   publish:
     needs: build

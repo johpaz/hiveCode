@@ -20,7 +20,12 @@ pub struct MouseRegion {
 
 impl MouseRegion {
     pub fn new(id: impl Into<String>, rect: Rect, z: i16, action: HitAction) -> Self {
-        Self { id: id.into(), rect, z, action }
+        Self {
+            id: id.into(),
+            rect,
+            z,
+            action,
+        }
     }
 }
 

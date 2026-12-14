@@ -107,10 +107,7 @@ impl StreamEntry {
     /// no en cada widget, es lo que evita que un panel colapse el razonamiento
     /// y otro no.
     pub fn is_verbose(&self) -> bool {
-        matches!(
-            self,
-            StreamEntry::Razonamiento { .. }
-        )
+        matches!(self, StreamEntry::Razonamiento { .. })
     }
 
     /// Glifo del canal: separa a simple vista qué es ruido y qué es acción.
@@ -133,9 +130,18 @@ impl StreamEntry {
             StreamEntry::Razonamiento { texto, .. } => texto.clone(),
             StreamEntry::Narracion { texto, .. } => texto.clone(),
             StreamEntry::ToolStart { tool, resumen, .. } => {
-                if resumen.is_empty() { tool.clone() } else { format!("{tool} · {resumen}") }
+                if resumen.is_empty() {
+                    tool.clone()
+                } else {
+                    format!("{tool} · {resumen}")
+                }
             }
-            StreamEntry::ToolDone { tool, duracion_ms, resumen, .. } => {
+            StreamEntry::ToolDone {
+                tool,
+                duracion_ms,
+                resumen,
+                ..
+            } => {
                 if resumen.is_empty() {
                     format!("{tool} · {duracion_ms}ms")
                 } else {
@@ -143,7 +149,9 @@ impl StreamEntry {
                 }
             }
             StreamEntry::Pregunta { texto, .. } => texto.clone(),
-            StreamEntry::Bloqueado { razon, esperando_a, .. } => {
+            StreamEntry::Bloqueado {
+                razon, esperando_a, ..
+            } => {
                 if esperando_a.is_empty() {
                     razon.clone()
                 } else {
@@ -153,7 +161,6 @@ impl StreamEntry {
             StreamEntry::Error { mensaje, .. } => mensaje.clone(),
         }
     }
-
 }
 
 /// El stream: acotado, filtrable por agente.
@@ -274,18 +281,16 @@ impl ThoughtStreamState {
     pub fn abiertas(&self) -> Vec<&StreamEntry> {
         let mut abiertas: Vec<&StreamEntry> = Vec::new();
         for entry in &self.entries {
-            match entry {
-                StreamEntry::ToolStart { call_id, .. } => {
-                    // Un `tool_done` puede haber llegado antes (el canal es
-                    // asíncrono y por carriles); entonces ya no está abierta.
-                    let cerrada = self.entries.iter().any(|e| {
-                        matches!(e, StreamEntry::ToolDone { call_id: c, .. } if c == call_id)
-                    });
-                    if !cerrada {
-                        abiertas.push(entry);
-                    }
+            if let StreamEntry::ToolStart { call_id, .. } = entry {
+                // Un `tool_done` puede haber llegado antes (el canal es
+                // asíncrono y por carriles); entonces ya no está abierta.
+                let cerrada = self
+                    .entries
+                    .iter()
+                    .any(|e| matches!(e, StreamEntry::ToolDone { call_id: c, .. } if c == call_id));
+                if !cerrada {
+                    abiertas.push(entry);
                 }
-                _ => {}
             }
         }
         abiertas
@@ -295,7 +300,7 @@ impl ThoughtStreamState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{BeeState, McpState};
+    use crate::state::BeeState;
 
     fn chunk(coordinator: &str, phase: &str, content: &str) -> ThoughtChunk {
         ThoughtChunk {
@@ -325,7 +330,10 @@ mod tests {
         stream.push_chunk(chunk("bee", "thinking", "voy a revisar el schema"));
         stream.push_chunk(chunk("bee", "analizando", "encontré tres tablas"));
 
-        assert!(matches!(stream.entries[0], StreamEntry::Razonamiento { .. }));
+        assert!(matches!(
+            stream.entries[0],
+            StreamEntry::Razonamiento { .. }
+        ));
         assert!(matches!(stream.entries[1], StreamEntry::Narracion { .. }));
         // Y el tipo original se conserva para los layouts que lo leen.
         assert_eq!(stream.chunks.len(), 2);
@@ -335,12 +343,33 @@ mod tests {
     fn only_reasoning_defaults_to_collapsed() {
         // El criterio se decide una vez, no en cada widget: si un panel colapsa
         // el razonamiento y otro no, la pantalla se contradice.
-        assert!(StreamEntry::Razonamiento { agent: "a".into(), ts: 0, texto: "x".into() }.is_verbose());
-        assert!(!StreamEntry::Narracion { agent: "a".into(), ts: 0, texto: "x".into() }.is_verbose());
-        assert!(!StreamEntry::ToolStart {
-            agent: "a".into(), ts: 0, call_id: "c0".into(), tool: "fs_read".into(),
-            resumen: String::new(), bee_state: BeeState::Reading,
-        }.is_verbose());
+        assert!(
+            StreamEntry::Razonamiento {
+                agent: "a".into(),
+                ts: 0,
+                texto: "x".into()
+            }
+            .is_verbose()
+        );
+        assert!(
+            !StreamEntry::Narracion {
+                agent: "a".into(),
+                ts: 0,
+                texto: "x".into()
+            }
+            .is_verbose()
+        );
+        assert!(
+            !StreamEntry::ToolStart {
+                agent: "a".into(),
+                ts: 0,
+                call_id: "c0".into(),
+                tool: "fs_read".into(),
+                resumen: String::new(),
+                bee_state: BeeState::Reading,
+            }
+            .is_verbose()
+        );
     }
 
     #[test]
@@ -357,7 +386,11 @@ mod tests {
         // El matching ignora mayúsculas: el alias llega con tilde y minúscula
         // mixture desde el backend.
         stream.alternar_filtro("topo");
-        assert_eq!(stream.visibles().len(), 2, "el segundo toque quita el filtro");
+        assert_eq!(
+            stream.visibles().len(),
+            2,
+            "el segundo toque quita el filtro"
+        );
     }
 
     #[test]
@@ -369,8 +402,13 @@ mod tests {
         assert_eq!(stream.abiertas().len(), 1);
 
         stream.push(StreamEntry::ToolDone {
-            agent: "topo".into(), ts: 20, call_id: "topo-fs_write".into(),
-            tool: "fs_write".into(), ok: true, duracion_ms: 412, resumen: String::new(),
+            agent: "topo".into(),
+            ts: 20,
+            call_id: "topo-fs_write".into(),
+            tool: "fs_write".into(),
+            ok: true,
+            duracion_ms: 412,
+            resumen: String::new(),
         });
         assert!(stream.abiertas().is_empty(), "la llamada sigue abierta");
     }
@@ -382,18 +420,30 @@ mod tests {
         let mut other = call("quetzal", "fs_write");
         other.agent = "quetzal".into();
         stream.push_tool_start(&other, 2);
-        assert_eq!(stream.abiertas().len(), 2, "el emparejamiento es por tool, cruzaría agentes");
+        assert_eq!(
+            stream.abiertas().len(),
+            2,
+            "el emparejamiento es por tool, cruzaría agentes"
+        );
 
         stream.push(StreamEntry::ToolDone {
-            agent: "topo".into(), ts: 3, call_id: "topo-fs_write".into(),
-            tool: "fs_write".into(), ok: true, duracion_ms: 1, resumen: String::new(),
+            agent: "topo".into(),
+            ts: 3,
+            call_id: "topo-fs_write".into(),
+            tool: "fs_write".into(),
+            ok: true,
+            duracion_ms: 1,
+            resumen: String::new(),
         });
         assert_eq!(stream.abiertas().len(), 1, "cerrar una no cierra la otra");
     }
 
     #[test]
     fn the_stream_is_capped() {
-        let mut stream = ThoughtStreamState { capacity: 3, ..ThoughtStreamState::default() };
+        let mut stream = ThoughtStreamState {
+            capacity: 3,
+            ..ThoughtStreamState::default()
+        };
         for i in 0..10 {
             stream.push_chunk(chunk("bee", "n", &format!("e{i}")));
         }
@@ -403,14 +453,51 @@ mod tests {
 
     #[test]
     fn every_variant_exposes_its_agent_and_timestamp() {
-        let variants = vec![
-            StreamEntry::Razonamiento { agent: "a".into(), ts: 1, texto: "x".into() },
-            StreamEntry::Narracion { agent: "a".into(), ts: 2, texto: "x".into() },
-            StreamEntry::ToolStart { agent: "a".into(), ts: 3, call_id: "c3".into(), tool: "t".into(), resumen: String::new(), bee_state: BeeState::Reading },
-            StreamEntry::ToolDone { agent: "a".into(), ts: 4, call_id: "c3".into(), tool: "t".into(), ok: true, duracion_ms: 1, resumen: String::new() },
-            StreamEntry::Pregunta { agent: "a".into(), ts: 5, texto: "p".into(), mcp_apagados: vec![] },
-            StreamEntry::Bloqueado { agent: "a".into(), ts: 6, esperando_a: vec![], razon: "r".into() },
-            StreamEntry::Error { agent: "a".into(), ts: 7, mensaje: "m".into() },
+        let variants = [
+            StreamEntry::Razonamiento {
+                agent: "a".into(),
+                ts: 1,
+                texto: "x".into(),
+            },
+            StreamEntry::Narracion {
+                agent: "a".into(),
+                ts: 2,
+                texto: "x".into(),
+            },
+            StreamEntry::ToolStart {
+                agent: "a".into(),
+                ts: 3,
+                call_id: "c3".into(),
+                tool: "t".into(),
+                resumen: String::new(),
+                bee_state: BeeState::Reading,
+            },
+            StreamEntry::ToolDone {
+                agent: "a".into(),
+                ts: 4,
+                call_id: "c3".into(),
+                tool: "t".into(),
+                ok: true,
+                duracion_ms: 1,
+                resumen: String::new(),
+            },
+            StreamEntry::Pregunta {
+                agent: "a".into(),
+                ts: 5,
+                texto: "p".into(),
+                mcp_apagados: vec![],
+            },
+            StreamEntry::Bloqueado {
+                agent: "a".into(),
+                ts: 6,
+                esperando_a: vec![],
+                razon: "r".into(),
+            },
+            StreamEntry::Error {
+                agent: "a".into(),
+                ts: 7,
+                mensaje: "m".into(),
+            },
         ];
         for (i, v) in variants.iter().enumerate() {
             assert_eq!(v.agent(), "a");

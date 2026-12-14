@@ -1,11 +1,17 @@
 use crate::{
     state::{AppState, ReplMode, WorkerStatus},
-    term::{Canvas, Color, Rect, Style, AMBER_BRIGHT, AMBER_DIM, BG_PANEL, DIM, GREEN, SECONDARY, WHITE},
+    term::{
+        AMBER_BRIGHT, AMBER_DIM, BG_PANEL, Canvas, Color, DIM, GREEN, Rect, SECONDARY, Style, WHITE,
+    },
     ui::{cell_width, fmt_tokens, truncate_cells},
     widgets::components::pulse_color,
 };
 
-const BORDER_SUBTLE: Color = Color::Rgb { r: 35, g: 30, b: 20 };
+const BORDER_SUBTLE: Color = Color::Rgb {
+    r: 35,
+    g: 30,
+    b: 20,
+};
 
 pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     // fondo de la línea de header
@@ -17,7 +23,9 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     } else {
         format!("{} ●", state.clock)
     };
-    let live_x = area.right().saturating_sub(cell_width(&live_label) as u16 + 1);
+    let live_x = area
+        .right()
+        .saturating_sub(cell_width(&live_label) as u16 + 1);
     let left_area = Rect::new(
         area.x,
         y,
@@ -74,13 +82,21 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         // tokens
         sep!();
         let context = state.session.coordinator_context.as_ref();
-        let tok = token_meter(context.and_then(|ctx| ctx.input_tokens), context.and_then(|ctx| ctx.window), context.is_some_and(|ctx| ctx.estimated));
+        let tok = token_meter(
+            context.and_then(|ctx| ctx.input_tokens),
+            context.and_then(|ctx| ctx.window),
+            context.is_some_and(|ctx| ctx.estimated),
+        );
         canvas.print(x, y, &tok, Style::new().fg(SECONDARY));
         x += cell_width(&tok) as u16;
 
         // provider  ·  model
-        let provider = context.map(|ctx| ctx.provider.as_str()).unwrap_or(&state.session.provider);
-        let model = context.map(|ctx| ctx.model.as_str()).unwrap_or(&state.session.model);
+        let provider = context
+            .map(|ctx| ctx.provider.as_str())
+            .unwrap_or(&state.session.provider);
+        let model = context
+            .map(|ctx| ctx.model.as_str())
+            .unwrap_or(&state.session.model);
         if !provider.is_empty() {
             sep!();
             let provider = truncate_cells(&format!("BEE {provider}"), 18);
@@ -95,10 +111,10 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
                 x += cell_width(&model) as u16;
             }
 
-            // bun runtime badge
+            // runtime badge (the server is hivecode, in Rust)
             sep!();
-            canvas.print(x, y, "bun", Style::new().fg(WHITE));
-            x += 3;
+            canvas.print(x, y, "rust", Style::new().fg(WHITE));
+            x += 4;
         }
 
         // cost
@@ -112,8 +128,13 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
     // Separador sutil bajo el header (fila 2 del área de 2 filas)
     if area.h >= 2 {
-        let sep: String = std::iter::repeat('─').take(area.w as usize).collect();
-        canvas.print(area.x, area.y + 1, &sep, Style::new().fg(BORDER_SUBTLE).bg(BG_PANEL));
+        let sep: String = std::iter::repeat_n('─', area.w as usize).collect();
+        canvas.print(
+            area.x,
+            area.y + 1,
+            &sep,
+            Style::new().fg(BORDER_SUBTLE).bg(BG_PANEL),
+        );
     }
 }
 
@@ -123,14 +144,21 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 /// header no se mueva.
 fn mascot_face(mode: &ReplMode, running: bool, tick: u8) -> String {
     let (left, eye, mouth, right) = match mode {
-        ReplMode::Plan     => ("\\(", '^', '•', ")/"),
+        ReplMode::Plan => ("\\(", '^', '•', ")/"),
         ReplMode::Approval => ("(", '?', '•', ")"),
-        ReplMode::Auto     => ("(", '•', 'ᴗ', ")"),
+        ReplMode::Auto => ("(", '•', 'ᴗ', ")"),
     };
     let eyes = if running {
         // mira alrededor, parpadea, mira de nuevo
         const FRAMES: [Option<char>; 8] = [
-            None, Some('°'), None, Some('-'), None, Some('°'), Some('o'), Some('-'),
+            None,
+            Some('°'),
+            None,
+            Some('-'),
+            None,
+            Some('°'),
+            Some('o'),
+            Some('-'),
         ];
         FRAMES[(tick % 8) as usize].unwrap_or(eye)
     } else {
@@ -141,17 +169,51 @@ fn mascot_face(mode: &ReplMode, running: bool, tick: u8) -> String {
 
 fn mode_badge(mode: &ReplMode) -> (&'static str, Color, Color) {
     match mode {
-        ReplMode::Plan     => (" PLAN ",       Color::Rgb { r: 17, g: 24, b: 39  }, Color::Rgb { r: 74, g: 158, b: 255 }),
-        ReplMode::Approval => (" APPROVAL ",   Color::Rgb { r: 28, g: 20, b: 0   }, Color::Rgb { r: 252, g: 211, b: 77 }),
-        ReplMode::Auto     => (" AUTO ",       Color::Rgb { r: 5, g: 31, b: 18   }, Color::Rgb { r: 74, g: 222, b: 128 }),
+        ReplMode::Plan => (
+            " PLAN ",
+            Color::Rgb {
+                r: 17,
+                g: 24,
+                b: 39,
+            },
+            Color::Rgb {
+                r: 74,
+                g: 158,
+                b: 255,
+            },
+        ),
+        ReplMode::Approval => (
+            " APPROVAL ",
+            Color::Rgb { r: 28, g: 20, b: 0 },
+            Color::Rgb {
+                r: 252,
+                g: 211,
+                b: 77,
+            },
+        ),
+        ReplMode::Auto => (
+            " AUTO ",
+            Color::Rgb { r: 5, g: 31, b: 18 },
+            Color::Rgb {
+                r: 74,
+                g: 222,
+                b: 128,
+            },
+        ),
     }
 }
 
 fn token_meter(tokens: Option<u64>, window: Option<u64>, estimated: bool) -> String {
-    let used = tokens.map(|n| format!("{}{}", if estimated { "~" } else { "" }, fmt_tokens(n))).unwrap_or_else(|| "—".into());
+    let used = tokens
+        .map(|n| format!("{}{}", if estimated { "~" } else { "" }, fmt_tokens(n)))
+        .unwrap_or_else(|| "—".into());
     match window.filter(|limit| *limit > 0) {
         Some(limit) => match tokens {
-            Some(n) => format!("ctx:{used} / {} ({}%)", fmt_tokens(limit), ((n as u128 * 100) / limit as u128)),
+            Some(n) => format!(
+                "ctx:{used} / {} ({}%)",
+                fmt_tokens(limit),
+                ((n as u128 * 100) / limit as u128)
+            ),
             None => format!("ctx:{used} / {}", fmt_tokens(limit)),
         },
         None => format!("ctx:{used} tok"),
@@ -167,8 +229,15 @@ mod tests {
         let mut state = AppState::default();
         state.session.provider = "provider-with-a-very-long-name".to_string();
         state.session.model = "model-with-a-very-long-name-and-context".to_string();
-        state.apply_message(crate::ipc::BunMessage::CoordinatorContext {agent:"bee".into(), session_id:None,
-            provider:"custom-provider".into(), model:"custom-bee-model".into(), context_window:Some(128_000), input_tokens:Some(42_000), estimated:true});
+        state.apply_message(crate::ipc::BunMessage::CoordinatorContext {
+            agent: "bee".into(),
+            session_id: None,
+            provider: "custom-provider".into(),
+            model: "custom-bee-model".into(),
+            context_window: Some(128_000),
+            input_tokens: Some(42_000),
+            estimated: true,
+        });
         state.session.token_count = 900_000;
         state.clock = "12:34:56".to_string();
 
@@ -186,13 +255,31 @@ mod tests {
         state.session.session_id = "s".into();
         state.session.provider = "session-provider".into();
         state.session.model = "session-model".into();
-        state.apply_message(crate::ipc::BunMessage::CoordinatorContext {agent:"bee".into(), session_id:Some("s".into()),
-            provider:"bee-provider".into(), model:"bee-model".into(), context_window:Some(128_000), input_tokens:Some(32_000), estimated:false});
-        state.apply_message(crate::ipc::BunMessage::MetricsUpdate {token_count:Some(900_000), cost:None, elapsed_secs:None});
-        state.apply_message(crate::ipc::BunMessage::CoordinatorContext {agent:"scout".into(), session_id:Some("s".into()),
-            provider:"scout-provider".into(), model:"scout-model".into(), context_window:Some(200_000), input_tokens:Some(999), estimated:false});
+        state.apply_message(crate::ipc::BunMessage::CoordinatorContext {
+            agent: "bee".into(),
+            session_id: Some("s".into()),
+            provider: "bee-provider".into(),
+            model: "bee-model".into(),
+            context_window: Some(128_000),
+            input_tokens: Some(32_000),
+            estimated: false,
+        });
+        state.apply_message(crate::ipc::BunMessage::MetricsUpdate {
+            token_count: Some(900_000),
+            cost: None,
+            elapsed_secs: None,
+        });
+        state.apply_message(crate::ipc::BunMessage::CoordinatorContext {
+            agent: "scout".into(),
+            session_id: Some("s".into()),
+            provider: "scout-provider".into(),
+            model: "scout-model".into(),
+            context_window: Some(200_000),
+            input_tokens: Some(999),
+            estimated: false,
+        });
         let mut canvas = Canvas::new(160, 2);
-        render(&mut canvas, Rect::new(0,0,160,2), &state);
+        render(&mut canvas, Rect::new(0, 0, 160, 2), &state);
         let row = &canvas.to_text_rows()[0];
         assert!(row.contains("BEE bee-provider"), "{row}");
         assert!(row.contains("bee-model"), "{row}");
@@ -204,7 +291,9 @@ mod tests {
     fn mascot_eyes_move_only_while_running_and_keep_width() {
         let idle = mascot_face(&ReplMode::Auto, false, 3);
         assert_eq!(idle, "(•ᴗ•)");
-        let frames: Vec<String> = (0..8).map(|t| mascot_face(&ReplMode::Auto, true, t)).collect();
+        let frames: Vec<String> = (0..8)
+            .map(|t| mascot_face(&ReplMode::Auto, true, t))
+            .collect();
         assert!(frames.iter().any(|f| f != &idle));
         assert!(frames.iter().all(|f| cell_width(f) == cell_width(&idle)));
         assert_eq!(mascot_face(&ReplMode::Plan, false, 0), "\\(^•^)/");
@@ -212,7 +301,10 @@ mod tests {
 
     #[test]
     fn meter_uses_the_actual_window_and_has_no_invented_limit() {
-        assert_eq!(token_meter(Some(32_000), Some(128_000), false), "ctx:32.0k / 128.0k (25%)");
+        assert_eq!(
+            token_meter(Some(32_000), Some(128_000), false),
+            "ctx:32.0k / 128.0k (25%)"
+        );
         assert_eq!(token_meter(Some(32_000), None, true), "ctx:~32.0k tok");
         assert_eq!(token_meter(None, Some(128_000), false), "ctx:— / 128.0k");
     }

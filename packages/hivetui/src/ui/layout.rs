@@ -25,7 +25,12 @@ pub struct FlexSpec {
 
 impl FlexSpec {
     pub const fn new(basis: u16, min: u16, max: u16, grow: u16) -> Self {
-        Self { basis, min, max, grow }
+        Self {
+            basis,
+            min,
+            max,
+            grow,
+        }
     }
 }
 
@@ -43,7 +48,9 @@ pub fn resolve_constraints(total: u16, gap: u16, constraints: &[Constraint]) -> 
     }
 
     let gap_total = gap as u32 * constraints.len().saturating_sub(1) as u32;
-    let available = (total as u32).saturating_sub(gap_total).min(u16::MAX as u32) as u16;
+    let available = (total as u32)
+        .saturating_sub(gap_total)
+        .min(u16::MAX as u32) as u16;
     let mut sizes = vec![0u16; constraints.len()];
     let mut flex_items: Vec<(usize, FlexSpec)> = Vec::new();
     let mut used = 0u32;
@@ -55,7 +62,8 @@ pub fn resolve_constraints(total: u16, gap: u16, constraints: &[Constraint]) -> 
                 used = used.saturating_add(width as u32);
             }
             Constraint::Percent(percent) => {
-                let size = ((available as u32 * percent.min(100) as u32) / 100).min(u16::MAX as u32) as u16;
+                let size = ((available as u32 * percent.min(100) as u32) / 100).min(u16::MAX as u32)
+                    as u16;
                 sizes[idx] = size;
                 used = used.saturating_add(size as u32);
             }
@@ -109,7 +117,10 @@ fn resolve_flex(items: &mut [FlexSpec], total: u16) -> Vec<u16> {
         return proportional_floor(items.iter().map(|it| it.min), total);
     }
 
-    let basis_total: u32 = items.iter().map(|it| it.basis.clamp(it.min, it.max) as u32).sum();
+    let basis_total: u32 = items
+        .iter()
+        .map(|it| it.basis.clamp(it.min, it.max) as u32)
+        .sum();
     let grow = basis_total < total as u32;
 
     if grow {
@@ -120,7 +131,10 @@ fn resolve_flex(items: &mut [FlexSpec], total: u16) -> Vec<u16> {
 }
 
 fn grow_flex(items: &[FlexSpec], total: u16) -> Vec<u16> {
-    let mut out: Vec<u16> = items.iter().map(|it| it.basis.clamp(it.min, it.max)).collect();
+    let mut out: Vec<u16> = items
+        .iter()
+        .map(|it| it.basis.clamp(it.min, it.max))
+        .collect();
     let mut used: u32 = out.iter().map(|v| *v as u32).sum();
     let mut open: Vec<usize> = (0..items.len()).collect();
 
@@ -152,7 +166,10 @@ fn grow_flex(items: &[FlexSpec], total: u16) -> Vec<u16> {
 }
 
 fn shrink_flex(items: &[FlexSpec], total: u16) -> Vec<u16> {
-    let mut out: Vec<u16> = items.iter().map(|it| it.basis.clamp(it.min, it.max)).collect();
+    let mut out: Vec<u16> = items
+        .iter()
+        .map(|it| it.basis.clamp(it.min, it.max))
+        .collect();
     let mut used: u32 = out.iter().map(|v| *v as u32).sum();
     let mut open: Vec<usize> = (0..items.len()).collect();
 
@@ -186,7 +203,12 @@ fn shrink_flex(items: &[FlexSpec], total: u16) -> Vec<u16> {
 fn clamp_to_available(mut sizes: Vec<u16>, available: u16) -> Vec<u16> {
     let mut used: u32 = sizes.iter().map(|v| *v as u32).sum();
     while used > available as u32 {
-        let Some((idx, _)) = sizes.iter().enumerate().filter(|(_, v)| **v > 0).max_by_key(|(_, v)| **v) else {
+        let Some((idx, _)) = sizes
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v > 0)
+            .max_by_key(|(_, v)| **v)
+        else {
             break;
         };
         sizes[idx] -= 1;

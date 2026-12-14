@@ -14,8 +14,6 @@ path = "src/main.rs"
 hivecode-host = { path = "../hivecode-host" }
 hivecode-workspace = { path = "../hivecode-workspace" }
 hivecode-tools = { path = "../hivecode-tools" }
-hivecode-swarm = { path = "../hivecode-swarm" }
-hivecode-harness = { path = "../hivecode-harness" }
 hivecode-store = { path = "../hivecode-store" }
 hivecode-config = { path = "../hivecode-config" }
 hivecode-adr = { path = "../hivecode-adr" }
@@ -23,9 +21,12 @@ hivecode-index = { path = "../hivecode-index" }
 hivecode-verify = { path = "../hivecode-verify" }
 hivecode-skills = { path = "../hivecode-skills" }
 hive-agent-core.workspace = true
+hivedb-core.workspace = true
+tempfile = "3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde_json.workspace = true
 tokio.workspace = true
+base64 = "0.22"
 
 [dev-dependencies]
 tempfile = "3"

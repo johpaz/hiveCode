@@ -459,6 +459,7 @@ dependencies = [
  "color-eyre",
  "crossterm",
  "futures",
+ "png",
  "serde",
  "sonic-rs",
  "tokio",

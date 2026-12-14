@@ -9,7 +9,11 @@ pub struct VirtualListState {
 
 impl VirtualListState {
     pub fn new(total: usize) -> Self {
-        Self { scroll: 0, selected: None, total }
+        Self {
+            scroll: 0,
+            selected: None,
+            total,
+        }
     }
 
     pub fn clamp(&mut self, viewport: usize) {

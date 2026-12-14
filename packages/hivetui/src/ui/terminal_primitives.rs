@@ -155,7 +155,12 @@ pub fn coordinator_ansi(coordinator: &str) -> &'static str {
 }
 
 pub fn bar(coordinator: &str) -> String {
-    format!("{}{}{}", coordinator_ansi(coordinator), Symbols::BAR, Ansi::RESET)
+    format!(
+        "{}{}{}",
+        coordinator_ansi(coordinator),
+        Symbols::BAR,
+        Ansi::RESET
+    )
 }
 
 pub fn empty_line(coordinator: &str) -> String {
@@ -210,7 +215,13 @@ pub fn mode_bar(mode: SessionModeLabel) -> String {
 }
 
 pub fn phase_complete(summary: &str) -> String {
-    format!(" {} {}{}{}\n", Mascot::DONE, Ansi::WHITE, summary, Ansi::RESET)
+    format!(
+        " {} {}{}{}\n",
+        Mascot::DONE,
+        Ansi::WHITE,
+        summary,
+        Ansi::RESET
+    )
 }
 
 pub fn phase_active(coordinator: &str, message: &str) -> String {
@@ -303,7 +314,12 @@ pub fn spinner_stop(coordinator: &str, message: &str, kind: SpinnerStopKind) -> 
 pub fn render_text_prompt(prompt: &TextPrompt<'_>) -> String {
     let display = if !prompt.value.is_empty() {
         if prompt.password {
-            format!("{}{}{}", Ansi::AMBER, "*".repeat(prompt.value.chars().count()), Ansi::RESET)
+            format!(
+                "{}{}{}",
+                Ansi::AMBER,
+                "*".repeat(prompt.value.chars().count()),
+                Ansi::RESET
+            )
         } else {
             format!("{}{}{}", Ansi::WHITE, prompt.value, Ansi::RESET)
         }
@@ -352,7 +368,11 @@ pub fn render_select_prompt(prompt: &SelectPrompt<'_>) -> String {
 
     for (idx, option) in prompt.options.iter().enumerate() {
         let selected = idx == prompt.cursor;
-        let bullet = if selected { Symbols::BULLET } else { Symbols::DOT };
+        let bullet = if selected {
+            Symbols::BULLET
+        } else {
+            Symbols::DOT
+        };
         let color = if selected { Ansi::WHITE } else { Ansi::DIM };
         let bullet_color = if selected { Ansi::AMBER } else { Ansi::DIM };
         out.push_str(&format!(
@@ -413,10 +433,26 @@ pub fn render_checkpoint(prompt: &CheckpointPrompt) -> String {
             Ansi::RESET
         ));
         for file in &completed.files_created {
-            out.push_str(&format!(" {} {}+{} {}{}{}\n", bar("default"), Ansi::GREEN, Ansi::RESET, Ansi::DIM, file, Ansi::RESET));
+            out.push_str(&format!(
+                " {} {}+{} {}{}{}\n",
+                bar("default"),
+                Ansi::GREEN,
+                Ansi::RESET,
+                Ansi::DIM,
+                file,
+                Ansi::RESET
+            ));
         }
         for file in &completed.files_modified {
-            out.push_str(&format!(" {} {}~{} {}{}{}\n", bar("default"), Ansi::AMBER, Ansi::RESET, Ansi::DIM, file, Ansi::RESET));
+            out.push_str(&format!(
+                " {} {}~{} {}{}{}\n",
+                bar("default"),
+                Ansi::AMBER,
+                Ansi::RESET,
+                Ansi::DIM,
+                file,
+                Ansi::RESET
+            ));
         }
     }
 
@@ -515,7 +551,10 @@ mod tests {
         assert!(text.contains("******"));
         assert!(!text.contains("secret"));
 
-        let options = [SelectOption::new("auto", "AUTO"), SelectOption::new("plan", "PLAN")];
+        let options = [
+            SelectOption::new("auto", "AUTO"),
+            SelectOption::new("plan", "PLAN"),
+        ];
         let select = render_select_prompt(&SelectPrompt {
             message: "Modo:",
             options: &options,

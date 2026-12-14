@@ -1,4 +1,3 @@
-
 mod adr;
 mod agent_graph;
 mod checkpoint;
@@ -13,27 +12,30 @@ mod input;
 mod logs;
 mod modal;
 mod panels;
-mod roster;
-mod skills;
 mod plan;
 mod review;
+mod roster;
 mod routing;
-mod swarm;
 mod session;
+mod skills;
+mod swarm;
 mod tasks;
 mod thought;
 mod workers;
 
+pub use crate::ipc::DiffLine;
 pub use adr::{AdrEntry, AdrState};
-pub use agent_graph::{AgentTier, all_edges, display_name as agent_display_name, edges_from, edges_to, tier_for};
-pub use colony::ColonyState;
+pub use agent_graph::{
+    AgentTier, all_edges, display_name as agent_display_name, edges_from, edges_to, tier_for,
+};
 pub use checkpoint::{Checkpoint, CheckpointState};
+pub use colony::ColonyState;
 pub use conflicts::{AgentConflict, ConflictState};
 pub use dashboard::{
-    BlackboardEvent, DashboardLevel, DashboardLevelStatus, DashboardState, HaltState, ResumeInfo, SecurityState,
+    BlackboardEvent, DashboardLevel, DashboardLevelStatus, DashboardState, HaltState, ResumeInfo,
+    SecurityState,
 };
 pub use diff::{DiffFile, DiffState};
-pub use crate::ipc::DiffLine;
 pub use filemap::{FileEntry, FileMapState, RiskLevel};
 pub use harness::{HarnessHealth, HarnessState};
 pub use history::{HistoryEntry, HistoryState, Role};
@@ -41,36 +43,27 @@ pub use input::InputState;
 pub use logs::{LogEntry, LogState};
 pub use modal::{
     ConfigModalState, InfoModalState, ModalAction, ModalField, ModalFieldKind, ModalState,
-    PlanApprovalState, ProviderKeyState, ReviewAction, ReviewConfirmState, SettingsHubState, ToolApprovalState,
-    SettingsMcp, ModelRows, SettingsAgent, SettingsProvider, SettingsSkill, SettingsTab,
+    ModelRows, PlanApprovalState, ProviderKeyState, ReviewAction, ReviewConfirmState,
+    SettingsAgent, SettingsHubState, SettingsMcp, SettingsProvider, SettingsSkill, SettingsTab,
+    ToolApprovalState,
 };
 pub use panels::PanelLayoutState;
 pub use plan::{ApiContract, PlanEntry, PlanPhase, PlanRisk, PlanState};
 pub use review::{ReviewCategory, ReviewCriterion, ReviewState, ReviewVerdict};
 pub use roster::{Loadout, McpRef, McpState, RosterAgent, RosterState, SkillSummary};
-pub use skills::{SkillCard, SkillFit, SkillLibrary};
 pub use routing::{LayoutRoutingState, LayoutStage};
 pub use session::{ReplMode, SessionState, TabId};
+pub use skills::{SkillCard, SkillFit, SkillLibrary};
 pub use swarm::{BeeState, SwarmState, ToolCall, WaitingAgent};
 pub use tasks::{TaskProjection, TaskProjectionState};
 pub use thought::{StreamEntry, ThoughtChunk, ThoughtStreamState};
 pub use workers::{Worker, WorkerState, WorkerStatus};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Selection {
     pub anchor: (u16, u16),
     pub cursor: (u16, u16),
     pub active: bool,
-}
-
-impl Default for Selection {
-    fn default() -> Self {
-        Self {
-            anchor: (0, 0),
-            cursor: (0, 0),
-            active: false,
-        }
-    }
 }
 
 #[derive(Debug, Default)]
@@ -251,10 +244,10 @@ fn is_l2_worker(name: &str) -> bool {
 fn status_to_worker_status(status: &str) -> WorkerStatus {
     match status {
         "running" | "thinking" | "draft" | "planning" => WorkerStatus::Running,
-        "done"    => WorkerStatus::Done,
-        "failed"  => WorkerStatus::Failed,
-        "warn"    => WorkerStatus::Warn,
-        _         => WorkerStatus::Waiting,
+        "done" => WorkerStatus::Done,
+        "failed" => WorkerStatus::Failed,
+        "warn" => WorkerStatus::Warn,
+        _ => WorkerStatus::Waiting,
     }
 }
 
@@ -318,7 +311,8 @@ fn dashboard_levels_from_phases(phases: &[PlanPhase]) -> Vec<DashboardLevel> {
             existing.agents.push(phase.coordinator.clone());
             if phase.status == "running" {
                 existing.status = DashboardLevelStatus::Active;
-            } else if phase.status == "completed" && existing.status != DashboardLevelStatus::Active {
+            } else if phase.status == "completed" && existing.status != DashboardLevelStatus::Active
+            {
                 existing.status = DashboardLevelStatus::Done;
             }
             continue;
@@ -346,7 +340,10 @@ impl AppState {
             .active_workers
             .iter()
             .filter_map(|name| {
-                self.workers.workers.iter().find(|worker| worker.name == *name)
+                self.workers
+                    .workers
+                    .iter()
+                    .find(|worker| worker.name == *name)
             })
             .filter(|worker| is_l2_worker(&worker.name) && !worker.transversal)
             .filter_map(|worker| worker.level)
@@ -358,7 +355,11 @@ impl AppState {
                 if !is_l2_worker(name) {
                     return None;
                 }
-                let worker = self.workers.workers.iter().find(|worker| worker.name == *name);
+                let worker = self
+                    .workers
+                    .workers
+                    .iter()
+                    .find(|worker| worker.name == *name);
                 if worker.is_some_and(|worker| worker.transversal) {
                     return None;
                 }
@@ -414,7 +415,10 @@ impl AppState {
         if self.tool_approval_queue.is_empty() {
             return;
         }
-        if matches!(self.modal, ModalState::Config(_) | ModalState::Settings(_) | ModalState::ToolApproval(_)) {
+        if matches!(
+            self.modal,
+            ModalState::Config(_) | ModalState::Settings(_) | ModalState::ToolApproval(_)
+        ) {
             return;
         }
         if let Some(next) = self.tool_approval_queue.pop_front() {
@@ -426,7 +430,13 @@ impl AppState {
         self.routing.tick();
     }
 
-    fn route_after_worker_activity(&mut self, worker: &str, phase: &str, status: &str, activity: Option<&str>) {
+    fn route_after_worker_activity(
+        &mut self,
+        worker: &str,
+        phase: &str,
+        status: &str,
+        activity: Option<&str>,
+    ) {
         if is_bee(worker) {
             let reason = if is_focus_phase(phase, activity) {
                 "Bee responde -> Focus"
@@ -438,28 +448,39 @@ impl AppState {
         }
 
         if is_architect(worker) && matches!(status, "running" | "thinking" | "draft" | "planning") {
-            self.recommend_layout(TabId::Plan, LayoutStage::Planning, "Architect activo -> Plan");
+            self.recommend_layout(
+                TabId::Plan,
+                LayoutStage::Planning,
+                "Architect activo -> Plan",
+            );
             return;
         }
 
         if is_reviewer(worker) && (self.session.mode == ReplMode::Approval || status == "done") {
-            self.recommend_layout(TabId::Review, LayoutStage::Reviewing, "Reviewer completo -> Review");
+            self.recommend_layout(
+                TabId::Review,
+                LayoutStage::Reviewing,
+                "Reviewer completo -> Review",
+            );
             return;
         }
 
         let execution_workers = self.active_execution_workers();
         if execution_workers.len() >= 2 {
             self.recommend_layout(
-                TabId::Swarm,
+                TabId::Mesa,
                 LayoutStage::Executing,
-                format!("{} workers activos -> Dashboard", execution_workers.len()),
+                format!("{} workers activos -> Chat", execution_workers.len()),
             );
             return;
         }
 
         if status == "running" && is_l2_worker(worker) && !execution_workers.is_empty() {
-            self.recommend_layout(TabId::Code, LayoutStage::Executing, "1 worker activo -> Code");
-            return;
+            self.recommend_layout(
+                TabId::Code,
+                LayoutStage::Executing,
+                "1 worker activo -> Code",
+            );
         }
     }
 
@@ -468,7 +489,11 @@ impl AppState {
             return;
         }
         if self.active_execution_workers().len() >= 2 {
-            self.recommend_layout(TabId::Swarm, LayoutStage::Executing, "workers paralelos -> Dashboard");
+            self.recommend_layout(
+                TabId::Mesa,
+                LayoutStage::Executing,
+                "workers paralelos -> Chat",
+            );
         } else {
             self.recommend_layout(TabId::Code, LayoutStage::Executing, "diff activo -> Code");
         }
@@ -559,32 +584,50 @@ impl AppState {
     }
 
     fn capture_colony_worker(&mut self, id: &str, task_id: &Option<String>) {
-        if self.colony.accepts(task_id) {
-            if let Some(worker) = self.workers.workers.iter().find(|w| w.name == id) {
-                self.colony.workers.insert(id.to_string(), worker.clone());
-            }
+        if self.colony.accepts(task_id)
+            && let Some(worker) = self.workers.workers.iter().find(|w| w.name == id)
+        {
+            self.colony.workers.insert(id.to_string(), worker.clone());
         }
     }
 
     pub fn apply_message(&mut self, msg: crate::ipc::BunMessage) {
         use crate::ipc::BunMessage;
         self.harness.record_event(bun_event_name(&msg));
-        if let BunMessage::TaskUpdate { task_id, status, .. } = &msg {
-            if matches!(status.as_str(), "running" | "planning" | "approval" | "paused")
-                && self.colony.task_id.as_ref().is_some_and(|old| old != task_id) {
-                self.workers = Default::default();
-                self.swarm = Default::default();
-                self.dashboard.office = Default::default();
-                self.dashboard_scroll = 0;
-            }
+        if let BunMessage::TaskUpdate {
+            task_id, status, ..
+        } = &msg
+            && matches!(
+                status.as_str(),
+                "running" | "planning" | "approval" | "paused"
+            )
+            && self
+                .colony
+                .task_id
+                .as_ref()
+                .is_some_and(|old| old != task_id)
+        {
+            self.workers = Default::default();
+            self.swarm = Default::default();
+            self.dashboard.office = Default::default();
+            self.dashboard_scroll = 0;
         }
         self.colony.observe(&msg);
 
         match msg {
             // ── Inicialización ─────────────────────────────────────────────────
-            BunMessage::Init { session_id, workers, mode, provider, model,
-                               project_name, project_path, version,
-                               task_count, token_count } => {
+            BunMessage::Init {
+                session_id,
+                workers,
+                mode,
+                provider,
+                model,
+                project_name,
+                project_path,
+                version,
+                task_count,
+                token_count,
+            } => {
                 self.session.session_id = session_id;
                 if let Some(m) = mode {
                     self.session.mode = ReplMode::from(m.as_str());
@@ -594,13 +637,27 @@ impl AppState {
                         self.active_tab = TabId::Mesa;
                     }
                 }
-                if let Some(p) = provider    { self.session.provider     = p; }
-                if let Some(m) = model       { self.session.model        = m; }
-                if let Some(n) = project_name{ self.session.project_name = n; }
-                if let Some(p) = project_path{ self.session.project_path = p; }
-                if let Some(v) = version     { self.session.version      = v; }
-                if let Some(t) = task_count  { self.session.task_count   = t; }
-                if let Some(t) = token_count { self.session.token_count  = t; }
+                if let Some(p) = provider {
+                    self.session.provider = p;
+                }
+                if let Some(m) = model {
+                    self.session.model = m;
+                }
+                if let Some(n) = project_name {
+                    self.session.project_name = n;
+                }
+                if let Some(p) = project_path {
+                    self.session.project_path = p;
+                }
+                if let Some(v) = version {
+                    self.session.version = v;
+                }
+                if let Some(t) = task_count {
+                    self.session.task_count = t;
+                }
+                if let Some(t) = token_count {
+                    self.session.token_count = t;
+                }
                 self.session.workers = workers.clone();
                 for name in workers {
                     if !self.workers.workers.iter().any(|w| w.name == name) {
@@ -610,7 +667,11 @@ impl AppState {
             }
 
             // ── Respuesta del agente ───────────────────────────────────────────
-            BunMessage::AssistantChunk { text, agent, timestamp } => {
+            BunMessage::AssistantChunk {
+                text,
+                agent,
+                timestamp,
+            } => {
                 if let Some(agent_name) = agent.as_ref().filter(|agent| !agent.trim().is_empty()) {
                     self.harness.last_agent = Some(agent_name.clone());
                 }
@@ -639,16 +700,31 @@ impl AppState {
                 if self.session.mode == ReplMode::Plan && self.plan.current.is_some() {
                     self.recommend_layout(TabId::Plan, LayoutStage::Planning, "plan listo -> Plan");
                 } else {
-                    self.recommend_layout(TabId::Mesa, LayoutStage::Completed, "tarea completa -> Focus");
+                    self.recommend_layout(
+                        TabId::Mesa,
+                        LayoutStage::Completed,
+                        "tarea completa -> Focus",
+                    );
                 }
             }
             // Protocolo legado: respuesta completa en un mensaje
-            BunMessage::HistoryAppend { role, content, agent, timestamp, .. } => {
+            BunMessage::HistoryAppend {
+                role,
+                content,
+                agent,
+                timestamp,
+                ..
+            } => {
                 let r = Role::from(role.as_str());
                 if let Some(agent_name) = agent.as_ref().filter(|agent| !agent.trim().is_empty()) {
                     self.harness.last_agent = Some(agent_name.clone());
                 }
-                self.history.entries.push(HistoryEntry { role: r, content, agent, timestamp });
+                self.history.entries.push(HistoryEntry {
+                    role: r,
+                    content,
+                    agent,
+                    timestamp,
+                });
                 self.history.scroll = 0;
                 self.history.selected = Some(self.history.entries.len().saturating_sub(1));
                 // Un `assistant` NO cierra el turno: el coordinador agrega una
@@ -658,9 +734,17 @@ impl AppState {
                 // los agentes seguían trabajando.
                 if r == Role::Assistant && !self.running {
                     if self.session.mode == ReplMode::Plan && self.plan.current.is_some() {
-                        self.recommend_layout(TabId::Plan, LayoutStage::Planning, "plan listo -> Plan");
+                        self.recommend_layout(
+                            TabId::Plan,
+                            LayoutStage::Planning,
+                            "plan listo -> Plan",
+                        );
                     } else {
-                        self.recommend_layout(TabId::Mesa, LayoutStage::Completed, "respuesta completa -> Focus");
+                        self.recommend_layout(
+                            TabId::Mesa,
+                            LayoutStage::Completed,
+                            "respuesta completa -> Focus",
+                        );
                     }
                 }
             }
@@ -671,37 +755,67 @@ impl AppState {
                 self.running = running;
                 self.status_msg = msg;
                 if !self.harness.approval_pending {
-                    self.harness.active_task_status = Some(if running { "running" } else { "idle" }.to_string());
+                    self.harness.active_task_status =
+                        Some(if running { "running" } else { "idle" }.to_string());
                 }
                 // Cuando la tarea termina (running: true → false) ir a Focus igual que AssistantDone.
                 // Esto maneja el protocolo del tui-launcher que usa Status en vez de AssistantDone.
                 if was_running && !running {
                     if self.session.mode == ReplMode::Plan && self.plan.current.is_some() {
-                        self.recommend_layout(TabId::Plan, LayoutStage::Planning, "plan listo -> Plan");
+                        self.recommend_layout(
+                            TabId::Plan,
+                            LayoutStage::Planning,
+                            "plan listo -> Plan",
+                        );
                     } else {
-                        self.recommend_layout(TabId::Mesa, LayoutStage::Completed, "tarea finalizada -> Focus");
+                        self.recommend_layout(
+                            TabId::Mesa,
+                            LayoutStage::Completed,
+                            "tarea finalizada -> Focus",
+                        );
                     }
                 }
             }
-            BunMessage::StateUpdate { new_mode, new_provider, new_model, new_token_count } => {
+            BunMessage::StateUpdate {
+                new_mode,
+                new_provider,
+                new_model,
+                new_token_count,
+            } => {
                 if let Some(m) = new_mode {
                     self.session.mode = ReplMode::from(m.as_str());
                     if self.session.mode == ReplMode::Plan {
                         self.plan.current = None;
                         self.plan.scroll = 0;
                     }
-                    self.recommend_layout(TabId::Mesa, LayoutStage::Idle, "modo actualizado -> Focus");
+                    self.recommend_layout(
+                        TabId::Mesa,
+                        LayoutStage::Idle,
+                        "modo actualizado -> Focus",
+                    );
                 }
-                if let Some(p) = new_provider { self.session.provider = p; }
-                if let Some(m) = new_model { self.session.model = m; }
-                if let Some(t) = new_token_count { self.session.token_count = t; }
+                if let Some(p) = new_provider {
+                    self.session.provider = p;
+                }
+                if let Some(m) = new_model {
+                    self.session.model = m;
+                }
+                if let Some(t) = new_token_count {
+                    self.session.token_count = t;
+                }
             }
-            BunMessage::SessionChanged { session_id, fresh: true } => {
+            BunMessage::SessionChanged {
+                session_id,
+                fresh: true,
+            } => {
                 // Sesión creada lazy por el primer mensaje: el turno ya está en
                 // el historial local. Sólo se adopta la id.
                 self.session.session_id = session_id;
             }
-            BunMessage::SessionChanged { session_id, fresh: false } => {
+            BunMessage::SessionChanged {
+                session_id,
+                fresh: false,
+            } => {
                 // La sesión activa cambió (creada lazy al primer mensaje, o
                 // cambiada con `/session resume`). Todo lo que cuelga de la
                 // sesión anterior se suelta; Bun reenvía el snapshot de la
@@ -723,7 +837,8 @@ impl AppState {
 
             // ── Workers ────────────────────────────────────────────────────────
             BunMessage::SwarmCollaboration { .. } => {}
-            BunMessage::WorkerUpdate { parent_id: _,
+            BunMessage::WorkerUpdate {
+                parent_id: _,
                 task_id,
                 worker,
                 phase,
@@ -740,10 +855,15 @@ impl AppState {
             } => {
                 self.harness.last_agent = Some(worker.clone());
                 self.harness.last_phase = Some(phase.clone());
-                if let Some(activity_text) = activity.as_ref().filter(|text| !text.trim().is_empty()) {
+                if let Some(activity_text) =
+                    activity.as_ref().filter(|text| !text.trim().is_empty())
+                {
                     self.harness.last_activity = Some(short_event_text(activity_text));
                 }
-                if let Some(task_id) = task_id.as_ref().filter(|task_id| !task_id.trim().is_empty()) {
+                if let Some(task_id) = task_id
+                    .as_ref()
+                    .filter(|task_id| !task_id.trim().is_empty())
+                {
                     self.harness.active_task_id = Some(task_id.clone());
                     self.harness.active_task_status = Some(status.clone());
                 }
@@ -790,10 +910,15 @@ impl AppState {
             } => {
                 self.harness.last_agent = Some(coordinator.clone());
                 self.harness.last_phase = Some(phase.clone());
-                if let Some(activity_text) = activity.as_ref().filter(|text| !text.trim().is_empty()) {
+                if let Some(activity_text) =
+                    activity.as_ref().filter(|text| !text.trim().is_empty())
+                {
                     self.harness.last_activity = Some(short_event_text(activity_text));
                 }
-                if let Some(task_id) = task_id.as_ref().filter(|task_id| !task_id.trim().is_empty()) {
+                if let Some(task_id) = task_id
+                    .as_ref()
+                    .filter(|task_id| !task_id.trim().is_empty())
+                {
                     self.harness.active_task_id = Some(task_id.clone());
                     self.harness.active_task_status = Some(status.clone());
                 }
@@ -820,7 +945,12 @@ impl AppState {
                     );
                     self.capture_colony_worker(&coordinator, &task_id);
                     self.note_task_worker(task_id, &coordinator, &status);
-                    self.route_after_worker_activity(&coordinator, &phase, &status, activity.as_deref());
+                    self.route_after_worker_activity(
+                        &coordinator,
+                        &phase,
+                        &status,
+                        activity.as_deref(),
+                    );
                 }
             }
 
@@ -853,12 +983,15 @@ impl AppState {
                     );
                     self.capture_colony_worker(&w.name, &w.task_id);
                 }
-                self.dashboard.blackboard_events =
-                    blackboard_events.into_iter().map(map_blackboard_event).collect();
+                self.dashboard.blackboard_events = blackboard_events
+                    .into_iter()
+                    .map(map_blackboard_event)
+                    .collect();
                 self.conflicts.entries = conflicts.into_iter().map(map_conflict).collect();
                 self.dashboard.levels = levels.into_iter().map(map_dashboard_level).collect();
                 if !checkpoints.is_empty() {
-                    self.checkpoints.entries = checkpoints.into_iter().map(map_checkpoint).collect();
+                    self.checkpoints.entries =
+                        checkpoints.into_iter().map(map_checkpoint).collect();
                 }
                 if let Some(metrics) = metrics {
                     if let Some(tokens) = metrics.token_count {
@@ -880,7 +1013,10 @@ impl AppState {
                 }
                 // Los snapshots hidratan la UI, pero nunca deciden navegación.
             }
-            BunMessage::LibrarianProgress { status, records_written } => {
+            BunMessage::LibrarianProgress {
+                status,
+                records_written,
+            } => {
                 let content = if status == "done" {
                     format!("memoria destilada: {records_written} registros")
                 } else {
@@ -896,7 +1032,11 @@ impl AppState {
                     content,
                 });
             }
-            BunMessage::MemoryUpdate { records_added, records_updated, records_deprecated } => {
+            BunMessage::MemoryUpdate {
+                records_added,
+                records_updated,
+                records_deprecated,
+            } => {
                 let content = format!(
                     "memoria: +{records_added} nuevos, {records_updated} actualizados, {records_deprecated} obsoletos"
                 );
@@ -908,7 +1048,12 @@ impl AppState {
                     content,
                 });
             }
-            BunMessage::BlackboardEvent { timestamp, agent, event_type, content } => {
+            BunMessage::BlackboardEvent {
+                timestamp,
+                agent,
+                event_type,
+                content,
+            } => {
                 self.dashboard.push_blackboard_event(BlackboardEvent {
                     timestamp,
                     agent,
@@ -916,7 +1061,11 @@ impl AppState {
                     content,
                 });
             }
-            BunMessage::ConflictResolved { agent_a, agent_b, file } => {
+            BunMessage::ConflictResolved {
+                agent_a,
+                agent_b,
+                file,
+            } => {
                 self.conflicts.entries.retain(|conflict| {
                     let same_agents = match (agent_a.as_deref(), agent_b.as_deref()) {
                         (Some(a), Some(b)) => {
@@ -941,7 +1090,11 @@ impl AppState {
                     content: "conflicto resuelto".to_string(),
                 });
             }
-            BunMessage::ForensicAlert { worker, analysis, recommendation } => {
+            BunMessage::ForensicAlert {
+                worker,
+                analysis,
+                recommendation,
+            } => {
                 let forensic_name = format!("forensic:{worker}");
                 self.upsert_worker(
                     forensic_name,
@@ -964,13 +1117,22 @@ impl AppState {
                     event_type: "FORENSIC".to_string(),
                     content: short_event_text(&analysis),
                 });
-                self.recommend_layout(TabId::Swarm, LayoutStage::Failed, "análisis forense -> Dashboard");
+                self.recommend_layout(
+                    TabId::Mesa,
+                    LayoutStage::Failed,
+                    "análisis forense -> Chat",
+                );
             }
             BunMessage::SecurityStatusUpdate { status, findings } => {
                 self.dashboard.security.status = status;
-                self.dashboard.security.findings = findings.unwrap_or(self.dashboard.security.findings);
+                self.dashboard.security.findings =
+                    findings.unwrap_or(self.dashboard.security.findings);
             }
-            BunMessage::HaltState { active, reason, checkpoint_id } => {
+            BunMessage::HaltState {
+                active,
+                reason,
+                checkpoint_id,
+            } => {
                 self.dashboard.halt.active = active;
                 self.dashboard.halt.reason = reason.clone();
                 self.dashboard.halt.checkpoint_id = checkpoint_id;
@@ -981,33 +1143,74 @@ impl AppState {
                         event_type: "HALT".to_string(),
                         content: reason.unwrap_or_else(|| "HALT emitido".to_string()),
                     });
-                    self.recommend_layout(TabId::Swarm, LayoutStage::Failed, "HALT activo -> Dashboard");
+                    self.recommend_layout(
+                        TabId::Mesa,
+                        LayoutStage::Failed,
+                        "HALT activo -> Chat",
+                    );
                 }
             }
-            BunMessage::CoordinatorContext { agent, session_id, provider, model, context_window, input_tokens, estimated } => {
-                if agent != "bee" || session_id.as_ref().is_some_and(|id| !self.session.session_id.is_empty() && id != &self.session.session_id) {
+            BunMessage::CoordinatorContext {
+                agent,
+                session_id,
+                provider,
+                model,
+                context_window,
+                input_tokens,
+                estimated,
+            } => {
+                if agent != "bee"
+                    || session_id.as_ref().is_some_and(|id| {
+                        !self.session.session_id.is_empty() && id != &self.session.session_id
+                    })
+                {
                     return;
                 }
-                let previous = self.session.coordinator_context.as_ref().filter(|ctx| ctx.provider == provider && ctx.model == model);
+                let previous = self
+                    .session
+                    .coordinator_context
+                    .as_ref()
+                    .filter(|ctx| ctx.provider == provider && ctx.model == model);
                 let (tokens, estimated) = if input_tokens.is_none() {
-                    (previous.and_then(|ctx| ctx.input_tokens), previous.map_or(estimated, |ctx| ctx.estimated))
-                } else { (input_tokens, estimated) };
+                    (
+                        previous.and_then(|ctx| ctx.input_tokens),
+                        previous.map_or(estimated, |ctx| ctx.estimated),
+                    )
+                } else {
+                    (input_tokens, estimated)
+                };
                 self.session.coordinator_context = Some(session::CoordinatorContext {
-                    provider, model, window: context_window, input_tokens: tokens, estimated,
+                    provider,
+                    model,
+                    window: context_window,
+                    input_tokens: tokens,
+                    estimated,
                 });
             }
-            BunMessage::MetricsUpdate { token_count, cost, elapsed_secs } => {
+            BunMessage::MetricsUpdate {
+                token_count,
+                cost,
+                elapsed_secs,
+            } => {
                 if let Some(tokens) = token_count {
                     self.session.token_count = tokens;
                 }
                 if let Some(cost) = cost {
                     self.cost = cost;
                 }
-                self.dashboard.metrics.elapsed_secs = elapsed_secs.or(self.dashboard.metrics.elapsed_secs);
+                self.dashboard.metrics.elapsed_secs =
+                    elapsed_secs.or(self.dashboard.metrics.elapsed_secs);
             }
 
             // ── Checkpoints ────────────────────────────────────────────────────
-            BunMessage::CheckpointCreated { id, description, file_count, agent, tests_passed, tests_total } => {
+            BunMessage::CheckpointCreated {
+                id,
+                description,
+                file_count,
+                agent,
+                tests_passed,
+                tests_total,
+            } => {
                 self.harness.last_agent = Some(agent.clone());
                 let time = chrono::Local::now().format("%H:%M").to_string();
                 self.checkpoints.push(Checkpoint {
@@ -1022,14 +1225,23 @@ impl AppState {
             }
 
             // ── Mapa de riesgo ─────────────────────────────────────────────────
-            BunMessage::FileRiskUpdate { path, risk, operation, agent, adr_ref, lines_added, lines_removed, .. } => {
+            BunMessage::FileRiskUpdate {
+                path,
+                risk,
+                operation,
+                agent,
+                adr_ref,
+                lines_added,
+                lines_removed,
+                ..
+            } => {
                 self.harness.last_agent = Some(agent.clone());
                 self.harness.active_workspace_status = Some(operation.clone());
                 let risk_level = match risk.as_str() {
-                    "medium"   => RiskLevel::Medium,
-                    "high"     => RiskLevel::High,
+                    "medium" => RiskLevel::Medium,
+                    "high" => RiskLevel::High,
                     "critical" => RiskLevel::Critical,
-                    _          => RiskLevel::Low,
+                    _ => RiskLevel::Low,
                 };
                 if let Some(entry) = self.filemap.entries.iter_mut().find(|e| e.path == path) {
                     entry.risk = risk_level;
@@ -1055,33 +1267,72 @@ impl AppState {
             // `thought_chunk` y `narrative_chunk` entran al MISMO array: antes
             // se funnelizaban indistintamente y `content_type` se parseaba para
             // tirarse. `push_chunk` los separa en Razonamiento y Narracion.
-            BunMessage::ThoughtChunk { task_id, coordinator, phase, content } => {
+            BunMessage::ThoughtChunk {
+                task_id,
+                coordinator,
+                phase,
+                content,
+            } => {
                 self.harness.last_agent = Some(coordinator.clone());
                 self.harness.last_phase = Some(phase.clone());
                 self.harness.last_activity = Some(short_event_text(&content));
-                self.thought.push_chunk(ThoughtChunk { coordinator, phase, content });
+                self.thought.push_chunk(ThoughtChunk {
+                    coordinator,
+                    phase,
+                    content,
+                });
                 if let Some(chunk) = self.thought.chunks.last() {
                     let coordinator = chunk.coordinator.clone();
                     let phase = chunk.phase.clone();
                     let content = chunk.content.clone();
                     self.note_task_worker(task_id, &coordinator, "thinking");
-                    self.route_after_worker_activity(&coordinator, &phase, "thinking", Some(&content));
+                    self.route_after_worker_activity(
+                        &coordinator,
+                        &phase,
+                        "thinking",
+                        Some(&content),
+                    );
                 }
             }
-            BunMessage::NarrativeChunk { coordinator, phase, content, replay: true, .. } => {
-                self.thought.push_chunk(ThoughtChunk { coordinator, phase, content });
+            BunMessage::NarrativeChunk {
+                coordinator,
+                phase,
+                content,
+                replay: true,
+                ..
+            } => {
+                self.thought.push_chunk(ThoughtChunk {
+                    coordinator,
+                    phase,
+                    content,
+                });
             }
-            BunMessage::NarrativeChunk { task_id, coordinator, phase, content, .. } => {
+            BunMessage::NarrativeChunk {
+                task_id,
+                coordinator,
+                phase,
+                content,
+                ..
+            } => {
                 self.harness.last_agent = Some(coordinator.clone());
                 self.harness.last_phase = Some(phase.clone());
                 self.harness.last_activity = Some(short_event_text(&content));
-                self.thought.push_chunk(ThoughtChunk { coordinator, phase, content });
+                self.thought.push_chunk(ThoughtChunk {
+                    coordinator,
+                    phase,
+                    content,
+                });
                 if let Some(chunk) = self.thought.chunks.last() {
                     let coordinator = chunk.coordinator.clone();
                     let phase = chunk.phase.clone();
                     let content = chunk.content.clone();
                     self.note_task_worker(task_id, &coordinator, "thinking");
-                    self.route_after_worker_activity(&coordinator, &phase, "thinking", Some(&content));
+                    self.route_after_worker_activity(
+                        &coordinator,
+                        &phase,
+                        "thinking",
+                        Some(&content),
+                    );
                 }
             }
             BunMessage::Unknown => {
@@ -1089,46 +1340,73 @@ impl AppState {
             }
 
             // ── Modales ────────────────────────────────────────────────────────
-            BunMessage::ShowConfigModal { command, title, fields } => {
+            BunMessage::ShowConfigModal {
+                command,
+                title,
+                fields,
+            } => {
                 use crate::ipc::IpcModalField;
-                let modal_fields: Vec<ModalField> = fields.into_iter().map(|f: IpcModalField| {
-                    let kind = match (f.secret.unwrap_or(false), f.field_type.as_deref()) {
-                        (true, _)           => ModalFieldKind::Secret,
-                        (_, Some("select")) => ModalFieldKind::Select,
-                        _                   => ModalFieldKind::Text,
-                    };
-                    ModalField {
-                        key: f.key,
-                        label: f.label,
-                        kind,
-                        required: f.required.unwrap_or(false),
-                        default_value: f.default_value.clone(),
-                        options: f.options,
-                    }
-                }).collect();
-                let values: Vec<String> = modal_fields.iter()
+                let modal_fields: Vec<ModalField> = fields
+                    .into_iter()
+                    .map(|f: IpcModalField| {
+                        let kind = match (f.secret.unwrap_or(false), f.field_type.as_deref()) {
+                            (true, _) => ModalFieldKind::Secret,
+                            (_, Some("select")) => ModalFieldKind::Select,
+                            _ => ModalFieldKind::Text,
+                        };
+                        ModalField {
+                            key: f.key,
+                            label: f.label,
+                            kind,
+                            required: f.required.unwrap_or(false),
+                            default_value: f.default_value.clone(),
+                            options: f.options,
+                        }
+                    })
+                    .collect();
+                let values: Vec<String> = modal_fields
+                    .iter()
                     .map(|f| {
                         if let Some(v) = &f.default_value {
                             v.clone()
                         } else if f.kind == ModalFieldKind::Select {
                             // Select sin default → primera opción disponible
-                            f.options.as_ref().and_then(|o| o.first()).cloned().unwrap_or_default()
+                            f.options
+                                .as_ref()
+                                .and_then(|o| o.first())
+                                .cloned()
+                                .unwrap_or_default()
                         } else {
                             String::new()
                         }
                     })
                     .collect();
                 let n = modal_fields.len();
-                let cursors = modal_fields.iter().zip(&values).map(|(field, value)| {
-                    if field.kind == ModalFieldKind::Select {
-                        field.options.as_ref().and_then(|options| options.iter().position(|option| option == value))
-                            .unwrap_or(0).saturating_sub(5)
-                    } else { 0 }
-                }).collect();
+                let cursors = modal_fields
+                    .iter()
+                    .zip(&values)
+                    .map(|(field, value)| {
+                        if field.kind == ModalFieldKind::Select {
+                            field
+                                .options
+                                .as_ref()
+                                .and_then(|options| {
+                                    options.iter().position(|option| option == value)
+                                })
+                                .unwrap_or(0)
+                                .saturating_sub(5)
+                        } else {
+                            0
+                        }
+                    })
+                    .collect();
                 // Un formulario abierto desde el hub vuelve al hub al cerrarlo (Esc o enviar), sea cual
                 // sea su comando: antes sólo `agent-config:` lo hacía y "Agregar Provider" cerraba la
                 // configuración entera. Bun refresca el hub tras cada `modal_submit`.
-                let return_to = match &self.modal { ModalState::Settings(hub) => Some(hub.clone()), _ => None };
+                let return_to = match &self.modal {
+                    ModalState::Settings(hub) => Some(hub.clone()),
+                    _ => None,
+                };
                 self.modal = ModalState::Config(ConfigModalState {
                     command,
                     title,
@@ -1144,32 +1422,80 @@ impl AppState {
                 });
                 self.modal_focused = 0;
             }
-            BunMessage::ShowInfoModal { title, content, copy } => {
-                self.modal = ModalState::Info(InfoModalState { title, content, scroll: 0, copy, copied: false });
+            BunMessage::ShowInfoModal {
+                title,
+                content,
+                copy,
+            } => {
+                self.modal = ModalState::Info(InfoModalState {
+                    title,
+                    content,
+                    scroll: 0,
+                    copy,
+                    copied: false,
+                });
             }
 
             // ── Settings Hub ───────────────────────────────────────────────────
-            BunMessage::SettingsData { providers, agents, mcp, skills, github_connected, github_repo, telegram_active } => {
+            BunMessage::SettingsData {
+                providers,
+                agents,
+                mcp,
+                skills,
+                github_connected,
+                github_repo,
+                telegram_active,
+            } => {
                 if let ModalState::Settings(hub) = &mut self.modal {
-                    hub.providers = providers.into_iter().map(|p| SettingsProvider {
-                        id: p.id, name: p.name, model: p.model,
-                        is_active: p.is_active, has_key: p.has_key,
-                        browser_login: p.browser_login,
-                        models: p.models,
-                        model_names: p.model_names,
-                    }).collect();
-                    hub.agents = agents.into_iter().map(|a| SettingsAgent {
-                        id: a.id, name: a.name, provider: a.provider, model: a.model,
-                        permission_profile: a.permission_profile,
-                    }).collect();
-                    hub.mcp = mcp.into_iter().map(|m| SettingsMcp {
-                        id: m.id, name: m.name, url: m.url, enabled: m.enabled, has_headers: m.has_headers,
-                    }).collect();
-                    hub.skills = skills.into_iter().map(|s| SettingsSkill {
-                        id: if s.id.is_empty() { s.name.clone() } else { s.id },
-                        name: s.name, description: s.description,
-                        category: s.category, active: s.active,
-                    }).collect();
+                    hub.providers = providers
+                        .into_iter()
+                        .map(|p| SettingsProvider {
+                            id: p.id,
+                            name: p.name,
+                            model: p.model,
+                            is_active: p.is_active,
+                            has_key: p.has_key,
+                            browser_login: p.browser_login,
+                            models: p.models,
+                            model_names: p.model_names,
+                            loading_model: p.loading_model,
+                            loading_text: p.loading_text,
+                        })
+                        .collect();
+                    hub.agents = agents
+                        .into_iter()
+                        .map(|a| SettingsAgent {
+                            id: a.id,
+                            name: a.name,
+                            provider: a.provider,
+                            model: a.model,
+                            permission_profile: a.permission_profile,
+                        })
+                        .collect();
+                    hub.mcp = mcp
+                        .into_iter()
+                        .map(|m| SettingsMcp {
+                            id: m.id,
+                            name: m.name,
+                            url: m.url,
+                            enabled: m.enabled,
+                            has_headers: m.has_headers,
+                        })
+                        .collect();
+                    hub.skills = skills
+                        .into_iter()
+                        .map(|s| SettingsSkill {
+                            id: if s.id.is_empty() {
+                                s.name.clone()
+                            } else {
+                                s.id
+                            },
+                            name: s.name,
+                            description: s.description,
+                            category: s.category,
+                            active: s.active,
+                        })
+                        .collect();
                     hub.github_connected = github_connected;
                     hub.github_repo = github_repo;
                     hub.telegram_active = telegram_active;
@@ -1178,16 +1504,33 @@ impl AppState {
             }
 
             // ── Logs ───────────────────────────────────────────────────────────
-            BunMessage::LogEntry { timestamp, level, source, message } => {
-                self.logs.entries.push(LogEntry { timestamp, level, source, message });
+            BunMessage::LogEntry {
+                timestamp,
+                level,
+                source,
+                message,
+            } => {
+                self.logs.entries.push(LogEntry {
+                    timestamp,
+                    level,
+                    source,
+                    message,
+                });
                 if self.logs.entries.len() > self.logs.capacity {
                     self.logs.entries.remove(0);
                 }
             }
 
             // ── Telemetría del enjambre ─────────────────────────────────────────
-            BunMessage::ToolCall { agent, tool, call_id, args_summary,
-                                   bee_state, task_id, at } => {
+            BunMessage::ToolCall {
+                agent,
+                tool,
+                call_id,
+                args_summary,
+                bee_state,
+                task_id,
+                at,
+            } => {
                 let call = ToolCall {
                     call_id,
                     agent: agent.clone(),
@@ -1205,8 +1548,16 @@ impl AppState {
                 self.swarm.start_call(call);
                 let _ = task_id;
             }
-            BunMessage::ToolDone { agent, tool, call_id, ok, duration_ms,
-                                   result_summary, task_id, at } => {
+            BunMessage::ToolDone {
+                agent,
+                tool,
+                call_id,
+                ok,
+                duration_ms,
+                result_summary,
+                task_id,
+                at,
+            } => {
                 let settled = self.swarm.settle_call(&call_id, ok, duration_ms);
                 // El cierre va al stream aunque el `tool_call` se hubiera
                 // perdido: así la lista muestra la tool cerrada y no un spinner
@@ -1240,7 +1591,13 @@ impl AppState {
                 let _ = result_summary;
                 let _ = task_id;
             }
-            BunMessage::Esperando { agent, esperando_a, razon, task_id, at } => {
+            BunMessage::Esperando {
+                agent,
+                esperando_a,
+                razon,
+                task_id,
+                at,
+            } => {
                 let waiting = WaitingAgent {
                     agent: agent.clone(),
                     waiting_for: esperando_a,
@@ -1251,7 +1608,14 @@ impl AppState {
                 self.swarm.set_waiting(waiting);
                 let _ = task_id;
             }
-            BunMessage::CargaActual { agent, tools, skills, minimal, at, .. } => {
+            BunMessage::CargaActual {
+                agent,
+                tools,
+                skills,
+                minimal,
+                at,
+                ..
+            } => {
                 // Reemplaza, no acumula: cada turno emite la suya y la anterior
                 // ya no describe lo que el agente tiene delante.
                 self.loadout.insert(
@@ -1267,7 +1631,10 @@ impl AppState {
             // ── Roster del enjambre ─────────────────────────────────────────────
             // Snapshot completo: reemplaza, no acumula. Un agente archivado
             // tiene que desaparecer de la UI.
-            BunMessage::RosterSnapshot { agentes, mcp_servers } => {
+            BunMessage::RosterSnapshot {
+                agentes,
+                mcp_servers,
+            } => {
                 self.roster.apply(agentes);
                 self.roster.mcp_servers = mcp_servers
                     .into_iter()
@@ -1281,7 +1648,14 @@ impl AppState {
             }
 
             // ── Alertas ────────────────────────────────────────────────────────
-            BunMessage::ConflictAlert { agent_a, agent_b, file, reason, severity, detail } => {
+            BunMessage::ConflictAlert {
+                agent_a,
+                agent_b,
+                file,
+                reason,
+                severity,
+                detail,
+            } => {
                 self.harness.active_workspace_status = Some("conflict".to_string());
                 self.harness.last_activity = Some(short_event_text(&reason));
                 self.conflicts.entries.push(AgentConflict {
@@ -1319,12 +1693,17 @@ impl AppState {
             }
 
             // ── Rollback completado ────────────────────────────────────────────
-            BunMessage::CheckpointRollback { checkpoint_id, files_restored } => {
+            BunMessage::CheckpointRollback {
+                checkpoint_id,
+                files_restored,
+            } => {
                 self.logs.entries.push(LogEntry {
                     timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
                     level: "info".to_string(),
                     source: "rollback".to_string(),
-                    message: format!("↩ {checkpoint_id} — {files_restored} archivo(s) restaurado(s)"),
+                    message: format!(
+                        "↩ {checkpoint_id} — {files_restored} archivo(s) restaurado(s)"
+                    ),
                 });
                 if self.logs.entries.len() > self.logs.capacity {
                     self.logs.entries.remove(0);
@@ -1332,17 +1711,38 @@ impl AppState {
             }
 
             // ── ADRs ───────────────────────────────────────────────────────────
-            BunMessage::AdrUpdate { path, title, content, status } => {
+            BunMessage::AdrUpdate {
+                path,
+                title,
+                content,
+                status,
+            } => {
                 if let Some(e) = self.adrs.entries.iter_mut().find(|e| e.path == path) {
-                    e.title = title; e.content = content; e.status = status;
+                    e.title = title;
+                    e.content = content;
+                    e.status = status;
                 } else {
-                    self.adrs.entries.push(AdrEntry { path, title, content, status });
+                    self.adrs.entries.push(AdrEntry {
+                        path,
+                        title,
+                        content,
+                        status,
+                    });
                 }
             }
 
             // ── Plan estructurado ───────────────────────────────────────────────
-            BunMessage::PlanUpdate { task_id, adr_title, adr_content, status, phases, risks, api_contracts } => {
-                if adr_title.trim().is_empty() || adr_content.trim().is_empty() || phases.is_empty() {
+            BunMessage::PlanUpdate {
+                task_id,
+                adr_title,
+                adr_content,
+                status,
+                phases,
+                risks,
+                api_contracts,
+            } => {
+                if adr_title.trim().is_empty() || adr_content.trim().is_empty() || phases.is_empty()
+                {
                     self.history.entries.push(HistoryEntry {
                         role: Role::System,
                         content: "Error: el plan recibido esta incompleto; falta ADR o fases para revisarlo.".to_string(),
@@ -1352,7 +1752,11 @@ impl AppState {
                     self.history.selected = Some(self.history.entries.len().saturating_sub(1));
                     self.history.scroll = 0;
                     self.status_msg = "Error de plan".to_string();
-                    self.recommend_layout(TabId::Mesa, LayoutStage::Failed, "plan incompleto -> Focus");
+                    self.recommend_layout(
+                        TabId::Mesa,
+                        LayoutStage::Failed,
+                        "plan incompleto -> Focus",
+                    );
                     return;
                 }
                 self.harness.active_task_id = Some(task_id.clone());
@@ -1364,18 +1768,24 @@ impl AppState {
                     adr_title,
                     adr_content,
                     status,
-                    phases: phases.into_iter().map(|p| crate::state::PlanPhase {
-                        name: p.name,
-                        coordinator: p.coordinator,
-                        description: p.description,
-                        depends_on: p.depends_on,
-                        level: p.level,
-                        status: p.status,
-                    }).collect(),
-                    risks: risks.into_iter().map(|r| crate::state::PlanRisk {
-                        severity: r.severity,
-                        description: r.description,
-                    }).collect(),
+                    phases: phases
+                        .into_iter()
+                        .map(|p| crate::state::PlanPhase {
+                            name: p.name,
+                            coordinator: p.coordinator,
+                            description: p.description,
+                            depends_on: p.depends_on,
+                            level: p.level,
+                            status: p.status,
+                        })
+                        .collect(),
+                    risks: risks
+                        .into_iter()
+                        .map(|r| crate::state::PlanRisk {
+                            severity: r.severity,
+                            description: r.description,
+                        })
+                        .collect(),
                     api_contracts: api_contracts.into_iter().map(map_api_contract).collect(),
                 });
                 self.plan.selected_phase = 0;
@@ -1385,9 +1795,20 @@ impl AppState {
                 if let Some(plan) = self.plan.current.as_ref() {
                     self.dashboard.levels = dashboard_levels_from_phases(&plan.phases);
                 }
-                self.recommend_layout(TabId::Plan, LayoutStage::Planning, "plan estructurado -> Plan");
+                self.recommend_layout(
+                    TabId::Plan,
+                    LayoutStage::Planning,
+                    "plan estructurado -> Plan",
+                );
             }
-            BunMessage::PlanDraftUpdate { task_id, adr_title, adr_content, phases, risks, api_contracts } => {
+            BunMessage::PlanDraftUpdate {
+                task_id,
+                adr_title,
+                adr_content,
+                phases,
+                risks,
+                api_contracts,
+            } => {
                 let task_id = task_id
                     .or_else(|| self.harness.active_task_id.clone())
                     .unwrap_or_else(|| "draft".to_string());
@@ -1400,23 +1821,30 @@ impl AppState {
                     current.adr_content = content;
                 }
                 if !phases.is_empty() {
-                    current.phases = phases.into_iter().map(|p| crate::state::PlanPhase {
-                        name: p.name,
-                        coordinator: p.coordinator,
-                        description: p.description,
-                        depends_on: p.depends_on,
-                        level: p.level,
-                        status: p.status,
-                    }).collect();
+                    current.phases = phases
+                        .into_iter()
+                        .map(|p| crate::state::PlanPhase {
+                            name: p.name,
+                            coordinator: p.coordinator,
+                            description: p.description,
+                            depends_on: p.depends_on,
+                            level: p.level,
+                            status: p.status,
+                        })
+                        .collect();
                 }
                 if !risks.is_empty() {
-                    current.risks = risks.into_iter().map(|r| crate::state::PlanRisk {
-                        severity: r.severity,
-                        description: r.description,
-                    }).collect();
+                    current.risks = risks
+                        .into_iter()
+                        .map(|r| crate::state::PlanRisk {
+                            severity: r.severity,
+                            description: r.description,
+                        })
+                        .collect();
                 }
                 if !api_contracts.is_empty() {
-                    current.api_contracts = api_contracts.into_iter().map(map_api_contract).collect();
+                    current.api_contracts =
+                        api_contracts.into_iter().map(map_api_contract).collect();
                 }
                 if current.status.is_empty() {
                     current.status = "draft".to_string();
@@ -1431,10 +1859,23 @@ impl AppState {
                 if let Some(plan) = self.plan.current.as_ref() {
                     self.dashboard.levels = dashboard_levels_from_phases(&plan.phases);
                 }
-                self.recommend_layout(TabId::Plan, LayoutStage::Planning, "Architect construye plan -> Plan");
+                self.recommend_layout(
+                    TabId::Plan,
+                    LayoutStage::Planning,
+                    "Architect construye plan -> Plan",
+                );
             }
 
-            BunMessage::ReviewVerdictUpdate { reviewer, status, summary, observations, requested_changes, affected_files, criteria, categories } => {
+            BunMessage::ReviewVerdictUpdate {
+                reviewer,
+                status,
+                summary,
+                observations,
+                requested_changes,
+                affected_files,
+                criteria,
+                categories,
+            } => {
                 let reviewer = reviewer.unwrap_or_else(|| "reviewer".to_string());
                 self.harness.last_agent = Some(reviewer.clone());
                 self.harness.active_task_status = Some(status.clone());
@@ -1447,28 +1888,57 @@ impl AppState {
                     affected_files,
                     criteria: criteria
                         .into_iter()
-                        .map(|c| ReviewCriterion { description: c.description, met: c.met, evidence: c.evidence })
+                        .map(|c| ReviewCriterion {
+                            description: c.description,
+                            met: c.met,
+                            evidence: c.evidence,
+                        })
                         .collect(),
                     categories: categories
                         .into_iter()
-                        .map(|c| ReviewCategory { name: c.name, status: c.status, detail: c.detail })
+                        .map(|c| ReviewCategory {
+                            name: c.name,
+                            status: c.status,
+                            detail: c.detail,
+                        })
                         .collect(),
                 });
-                self.recommend_layout(TabId::Review, LayoutStage::Reviewing, "Reviewer emitió veredicto -> Review");
+                self.recommend_layout(
+                    TabId::Review,
+                    LayoutStage::Reviewing,
+                    "Reviewer emitió veredicto -> Review",
+                );
             }
 
-            BunMessage::ResumeAvailable { task_id, checkpoint_id, reason } => {
-                self.dashboard.resume = Some(ResumeInfo { task_id, checkpoint_id, reason: reason.clone() });
+            BunMessage::ResumeAvailable {
+                task_id,
+                checkpoint_id,
+                reason,
+            } => {
+                self.dashboard.resume = Some(ResumeInfo {
+                    task_id,
+                    checkpoint_id,
+                    reason: reason.clone(),
+                });
                 self.dashboard.push_blackboard_event(BlackboardEvent {
                     timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
                     agent: "system".to_string(),
                     event_type: "RESUME".to_string(),
                     content: short_event_text(&reason),
                 });
-                self.recommend_layout(TabId::Swarm, LayoutStage::Failed, "checkpoint disponible para reanudar -> Dashboard");
+                self.recommend_layout(
+                    TabId::Mesa,
+                    LayoutStage::Failed,
+                    "checkpoint disponible para reanudar -> Chat",
+                );
             }
 
-            BunMessage::PhaseRetry { worker, attempt, max_attempts, reason } => {
+            BunMessage::PhaseRetry {
+                worker,
+                attempt,
+                max_attempts,
+                reason,
+            } => {
                 self.upsert_worker(
                     worker.clone(),
                     None,
@@ -1488,7 +1958,10 @@ impl AppState {
                     timestamp: chrono::Local::now().format("%H:%M:%S").to_string(),
                     agent: worker,
                     event_type: "RETRY".to_string(),
-                    content: format!("intento {attempt}/{max_attempts}: {}", short_event_text(&reason)),
+                    content: format!(
+                        "intento {attempt}/{max_attempts}: {}",
+                        short_event_text(&reason)
+                    ),
                 });
             }
 
@@ -1510,16 +1983,24 @@ impl AppState {
                     self.harness.active_task_title = Some(title.clone());
                 }
                 self.harness.active_task_status = Some(status.clone());
-                if let Some(path) = workspace_path.as_ref().filter(|path| !path.trim().is_empty()) {
+                if let Some(path) = workspace_path
+                    .as_ref()
+                    .filter(|path| !path.trim().is_empty())
+                {
                     self.harness.active_workspace_path = Some(path.clone());
                 }
-                let workspace_status = integration_status
-                    .clone()
-                    .or_else(|| isolated.filter(|value| *value).map(|_| "isolated".to_string()));
+                let workspace_status = integration_status.clone().or_else(|| {
+                    isolated
+                        .filter(|value| *value)
+                        .map(|_| "isolated".to_string())
+                });
                 if let Some(workspace_status) = workspace_status {
                     self.harness.active_workspace_status = Some(workspace_status);
                 }
-                if matches!(status.as_str(), "completed" | "done" | "failed" | "cancelled") {
+                if matches!(
+                    status.as_str(),
+                    "completed" | "done" | "failed" | "cancelled"
+                ) {
                     self.harness.approval_pending = false;
                 }
                 self.tasks.upsert(
@@ -1534,25 +2015,57 @@ impl AppState {
                     isolated,
                     integration_status,
                 );
-                self.session.task_count = self.session.task_count.max(self.tasks.tasks.len() as u32);
+                self.session.task_count =
+                    self.session.task_count.max(self.tasks.tasks.len() as u32);
                 if matches!(status.as_str(), "completed" | "done" | "cancelled") {
-                    self.recommend_layout(TabId::Mesa, LayoutStage::Completed, "tarea completa -> Focus");
+                    self.recommend_layout(
+                        TabId::Mesa,
+                        LayoutStage::Completed,
+                        "tarea completa -> Focus",
+                    );
                 } else if status == "failed" {
-                    self.recommend_layout(TabId::Mesa, LayoutStage::Failed, "tarea fallida -> Focus");
+                    self.recommend_layout(
+                        TabId::Mesa,
+                        LayoutStage::Failed,
+                        "tarea fallida -> Focus",
+                    );
                 } else {
                     let count = self.active_execution_workers().len();
                     if count >= 2 {
-                        self.recommend_layout(TabId::Swarm, LayoutStage::Executing, format!("{count} workers activos -> Dashboard"));
+                        self.recommend_layout(
+                            TabId::Mesa,
+                            LayoutStage::Executing,
+                            format!("{count} workers activos -> Chat"),
+                        );
                     } else if count == 1 {
-                        self.recommend_layout(TabId::Code, LayoutStage::Executing, "1 worker activo -> Code");
+                        self.recommend_layout(
+                            TabId::Code,
+                            LayoutStage::Executing,
+                            "1 worker activo -> Code",
+                        );
                     }
                 }
             }
 
             // ── Autorización de una herramienta (modo approval) ─────────────────
-            BunMessage::ToolApprovalRequest { request_id, agent, tool, summary, detail, kind, title } => {
+            BunMessage::ToolApprovalRequest {
+                request_id,
+                agent,
+                tool,
+                summary,
+                detail,
+                kind,
+                title,
+            } => {
                 self.tool_approval_queue.push_back(ToolApprovalState {
-                    request_id, agent, tool, summary, detail, kind, title, scroll: 0,
+                    request_id,
+                    agent,
+                    tool,
+                    summary,
+                    detail,
+                    kind,
+                    title,
+                    scroll: 0,
                 });
                 self.promote_tool_approval();
             }
@@ -1562,11 +2075,21 @@ impl AppState {
                 self.harness.approval_pending = true;
                 self.harness.active_task_status = Some("approval".to_string());
                 self.modal = ModalState::PlanApproval(PlanApprovalState { selected: 0 });
-                self.recommend_layout(TabId::Plan, LayoutStage::Planning, "plan esperando aprobación -> Plan");
+                self.recommend_layout(
+                    TabId::Plan,
+                    LayoutStage::Planning,
+                    "plan esperando aprobación -> Plan",
+                );
             }
 
             // ── Diff activo ─────────────────────────────────────────────────────
-            BunMessage::FileDiff { path, branch, stats_added, stats_removed, chunks } => {
+            BunMessage::FileDiff {
+                path,
+                branch,
+                stats_added,
+                stats_removed,
+                chunks,
+            } => {
                 self.diff.upsert(DiffFile {
                     path,
                     branch: branch.unwrap_or_default(),
@@ -1604,16 +2127,28 @@ impl AppState {
             BunMessage::FilesSnapshot { files } => {
                 for f in files {
                     let risk = match f.risk.as_str() {
-                        "medium"   => RiskLevel::Medium,
-                        "high"     => RiskLevel::High,
+                        "medium" => RiskLevel::Medium,
+                        "high" => RiskLevel::High,
                         "critical" => RiskLevel::Critical,
-                        _          => RiskLevel::Low,
+                        _ => RiskLevel::Low,
                     };
                     if let Some(e) = self.filemap.entries.iter_mut().find(|e| e.path == f.path) {
-                        e.risk = risk; e.operation = f.operation; e.agent = f.agent;
-                        e.adr_ref = None; e.lines_added = 0; e.lines_removed = 0;
+                        e.risk = risk;
+                        e.operation = f.operation;
+                        e.agent = f.agent;
+                        e.adr_ref = None;
+                        e.lines_added = 0;
+                        e.lines_removed = 0;
                     } else {
-                        self.filemap.entries.push(FileEntry { path: f.path, risk, operation: f.operation, agent: f.agent, adr_ref: None, lines_added: 0, lines_removed: 0 });
+                        self.filemap.entries.push(FileEntry {
+                            path: f.path,
+                            risk,
+                            operation: f.operation,
+                            agent: f.agent,
+                            adr_ref: None,
+                            lines_added: 0,
+                            lines_removed: 0,
+                        });
                     }
                 }
             }
@@ -1623,9 +2158,7 @@ impl AppState {
                 self.command_menu = items;
                 self.command_popup_selected = 0;
             }
-            BunMessage::Suspend
-            | BunMessage::Resume
-            | BunMessage::ContextUpdate { .. } => {}
+            BunMessage::Suspend | BunMessage::Resume | BunMessage::ContextUpdate { .. } => {}
         }
     }
 }
@@ -1708,11 +2241,13 @@ mod tests {
 
         assert_eq!(state.active_tab, TabId::Mesa);
         assert!(state.plan.current.is_none());
-        assert!(state
-            .history
-            .entries
-            .last()
-            .is_some_and(|entry| entry.content.contains("incompleto")));
+        assert!(
+            state
+                .history
+                .entries
+                .last()
+                .is_some_and(|entry| entry.content.contains("incompleto"))
+        );
     }
 
     #[test]
@@ -1732,15 +2267,24 @@ mod tests {
             integration_status: Some("isolated".to_string()),
         });
 
-        assert_eq!(state.active_tab, TabId::Swarm);
+        assert_eq!(state.active_tab, TabId::Mesa);
         assert_eq!(state.tasks.active_task_id.as_deref(), Some("task-1"));
         assert_eq!(state.tasks.tasks[0].title, "Corregir login");
         assert_eq!(state.tasks.tasks[0].active_workers.len(), 2);
         assert!(state.tasks.tasks[0].isolated);
         assert_eq!(state.harness.active_task_id.as_deref(), Some("task-1"));
-        assert_eq!(state.harness.active_task_title.as_deref(), Some("Corregir login"));
-        assert_eq!(state.harness.active_workspace_path.as_deref(), Some("/tmp/task-1"));
-        assert_eq!(state.harness.active_workspace_status.as_deref(), Some("isolated"));
+        assert_eq!(
+            state.harness.active_task_title.as_deref(),
+            Some("Corregir login")
+        );
+        assert_eq!(
+            state.harness.active_workspace_path.as_deref(),
+            Some("/tmp/task-1")
+        );
+        assert_eq!(
+            state.harness.active_workspace_status.as_deref(),
+            Some("isolated")
+        );
         assert_eq!(state.harness.last_event_type, "task_update");
     }
 
@@ -1748,7 +2292,8 @@ mod tests {
     fn routed_worker_update_marks_task_projection() {
         let mut state = AppState::default();
 
-        state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+        state.apply_message(BunMessage::WorkerUpdate {
+            parent_id: None,
             task_id: Some("task-1".to_string()),
             worker: "backend".to_string(),
             phase: "editing".to_string(),
@@ -1765,10 +2310,14 @@ mod tests {
         });
 
         assert_eq!(state.tasks.active_task_id.as_deref(), Some("task-1"));
-        assert_eq!(state.tasks.tasks[0].active_workers, vec!["backend".to_string()]);
+        assert_eq!(
+            state.tasks.tasks[0].active_workers,
+            vec!["backend".to_string()]
+        );
         assert_eq!(state.session.task_count, 1);
 
-        state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+        state.apply_message(BunMessage::WorkerUpdate {
+            parent_id: None,
             task_id: Some("task-1".to_string()),
             worker: "backend".to_string(),
             phase: "done".to_string(),
@@ -1798,7 +2347,10 @@ mod tests {
         state.apply_message(BunMessage::PlanApprovalRequest);
 
         assert!(state.harness.approval_pending);
-        assert_eq!(state.harness.active_task_status.as_deref(), Some("approval"));
+        assert_eq!(
+            state.harness.active_task_status.as_deref(),
+            Some("approval")
+        );
         assert_eq!(state.active_tab, TabId::Plan);
     }
 
@@ -1835,7 +2387,11 @@ mod tests {
         });
         for (i, content) in ["hola", "qué tal", "hazme un test"].iter().enumerate() {
             state.apply_message(BunMessage::HistoryAppend {
-                role: if i % 2 == 0 { "user".to_string() } else { "assistant".to_string() },
+                role: if i % 2 == 0 {
+                    "user".to_string()
+                } else {
+                    "assistant".to_string()
+                },
                 content: content.to_string(),
                 content_type: None,
                 agent: None,
@@ -1845,7 +2401,10 @@ mod tests {
         assert_eq!(state.history.entries.len(), 3);
         assert_eq!(state.session.session_id, "old-session-1");
 
-        state.apply_message(BunMessage::SessionChanged { session_id: "new-session-2".to_string(), fresh: false });
+        state.apply_message(BunMessage::SessionChanged {
+            session_id: "new-session-2".to_string(),
+            fresh: false,
+        });
 
         // The id moves; the transcript of the previous session does not survive.
         assert_eq!(state.session.session_id, "new-session-2");
@@ -1862,7 +2421,10 @@ mod tests {
             timestamp: None,
         });
 
-        state.apply_message(BunMessage::SessionChanged { session_id: "s-1".to_string(), fresh: true });
+        state.apply_message(BunMessage::SessionChanged {
+            session_id: "s-1".to_string(),
+            fresh: true,
+        });
 
         assert_eq!(state.session.session_id, "s-1");
         assert_eq!(state.history.entries.len(), 1);
@@ -1873,7 +2435,10 @@ mod tests {
         let mut state = AppState::default();
         state.session.mode = ReplMode::Auto;
 
-        state.apply_message(BunMessage::SessionChanged { session_id: "s-1".to_string(), fresh: false });
+        state.apply_message(BunMessage::SessionChanged {
+            session_id: "s-1".to_string(),
+            fresh: false,
+        });
 
         // Switching sessions is not a mode change — the user's choice stands.
         assert_eq!(state.session.mode, ReplMode::Auto);
@@ -1883,7 +2448,10 @@ mod tests {
     #[test]
     fn mid_turn_assistant_narration_keeps_the_turn_running() {
         let mut state = AppState::default();
-        state.apply_message(crate::ipc::BunMessage::Status { running: true, msg: "x".into() });
+        state.apply_message(crate::ipc::BunMessage::Status {
+            running: true,
+            msg: "x".into(),
+        });
         state.apply_message(crate::ipc::BunMessage::HistoryAppend {
             role: "assistant".into(),
             content: "Executing: task_delegate".into(),
@@ -1892,7 +2460,10 @@ mod tests {
             content_type: None,
         });
         assert!(state.running, "una narración no termina el turno");
-        state.apply_message(crate::ipc::BunMessage::Status { running: false, msg: "ok".into() });
+        state.apply_message(crate::ipc::BunMessage::Status {
+            running: false,
+            msg: "ok".into(),
+        });
         assert!(!state.running);
     }
 
@@ -1901,7 +2472,8 @@ mod tests {
         let mut state = AppState::default();
 
         for worker in ["backend", "frontend"] {
-            state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+            state.apply_message(BunMessage::WorkerUpdate {
+                parent_id: None,
                 task_id: Some("task-1".to_string()),
                 worker: worker.to_string(),
                 phase: "editing".to_string(),
@@ -1918,7 +2490,7 @@ mod tests {
             });
         }
 
-        assert_eq!(state.active_tab, TabId::Swarm);
+        assert_eq!(state.active_tab, TabId::Mesa);
     }
 
     #[test]
@@ -1926,7 +2498,8 @@ mod tests {
         let mut state = AppState::default();
         state.active_tab = TabId::Code;
 
-        state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+        state.apply_message(BunMessage::WorkerUpdate {
+            parent_id: None,
             task_id: Some("task-1".to_string()),
             worker: "bee".to_string(),
             phase: "respond".to_string(),
@@ -1991,7 +2564,8 @@ mod tests {
         state.tab_locked = true;
 
         for worker in ["backend", "frontend"] {
-            state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+            state.apply_message(BunMessage::WorkerUpdate {
+                parent_id: None,
                 task_id: Some("task-1".to_string()),
                 worker: worker.to_string(),
                 phase: "editing".to_string(),
@@ -2009,9 +2583,9 @@ mod tests {
         }
 
         assert_eq!(state.active_tab, TabId::Review);
-        assert_eq!(state.routing.recommended_tab, TabId::Swarm);
+        assert_eq!(state.routing.recommended_tab, TabId::Mesa);
         state.resume_auto_layout();
-        assert_eq!(state.active_tab, TabId::Swarm);
+        assert_eq!(state.active_tab, TabId::Mesa);
         assert!(!state.tab_locked);
     }
 
@@ -2033,7 +2607,10 @@ mod tests {
 
         assert_eq!(state.active_tab, TabId::Review);
         let verdict = state.review.verdict.as_ref().expect("verdict");
-        assert_eq!(verdict.summary, "Listo para aprobar con una observacion menor.");
+        assert_eq!(
+            verdict.summary,
+            "Listo para aprobar con una observacion menor."
+        );
         assert_eq!(verdict.affected_files, vec!["src/app.ts".to_string()]);
     }
 }
@@ -2145,6 +2722,9 @@ mod loadout_tests {
         };
         assert_eq!(card.tools.len(), 2);
         assert!(card.prefers_role("frontend"));
-        assert_eq!(card.fit_for(&["fs_read".to_string()]), crate::state::SkillFit::Blocked);
+        assert_eq!(
+            card.fit_for(&["fs_read".to_string()]),
+            crate::state::SkillFit::Blocked
+        );
     }
 }

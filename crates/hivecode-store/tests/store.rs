@@ -1,5 +1,4 @@
 use hivecode_store::{MAX_PATCH_BYTES, RunDoc, Store};
-use hivecode_swarm::findings::Saved;
 
 fn run(id: &str) -> RunDoc {
     RunDoc {
@@ -55,36 +54,6 @@ fn a_patch_is_kept_for_rollback_unless_empty_or_too_big() {
 }
 
 #[test]
-fn scout_reports_persist_per_project_and_a_newer_one_replaces_the_older() {
-    let dir = tempfile::tempdir().unwrap();
-    let saved = |handoff: &str| Saved {
-        worker: "scout".into(),
-        key: "revisa a.txt".into(),
-        files: vec![("a.txt".into(), Some(0xdead_beef_0123_4567), 42)],
-        handoff: handoff.into(),
-    };
-    {
-        let store = Store::open(dir.path()).unwrap();
-        let mine = store.findings_for("/proyecto/uno");
-        assert!(mine.load().is_empty());
-        mine.save(&saved("primero"));
-        mine.save(&saved("segundo"));
-        store.findings_for("/proyecto/dos").save(&Saved {
-            key: "otra".into(),
-            ..saved("de otro proyecto")
-        });
-    }
-    let store = Store::open(dir.path()).unwrap();
-    let loaded = store.findings_for("/proyecto/uno").load();
-    assert_eq!(
-        loaded,
-        vec![saved("segundo")],
-        "the same question keeps only its latest report, and the content hash survives"
-    );
-    assert_eq!(store.findings_for("/proyecto/dos").load().len(), 1);
-}
-
-#[test]
 fn the_sdk_sessions_share_the_same_database() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
@@ -93,40 +62,4 @@ fn the_sdk_sessions_share_the_same_database() {
     let sessions = store.sessions();
     let guard = sessions.lock().unwrap();
     assert!(guard.as_ref().is_some());
-}
-
-#[test]
-fn delegations_come_back_per_lead_session_in_numeric_order() {
-    use hivecode_swarm::records::SavedRecord;
-    let dir = tempfile::tempdir().unwrap();
-    let record = |id: &str, worker: &str| SavedRecord {
-        id: id.into(),
-        reference: format!("ref-{id}"),
-        worker: worker.into(),
-        session: format!("s-{id}"),
-        runs: 1,
-        ok: true,
-        kept: None,
-    };
-    {
-        let store = Store::open(dir.path()).unwrap();
-        let mine = store.records_for("lead-1");
-        for n in [1, 2, 10] {
-            mine.save(&record(&format!("D{n}"), "scout"));
-        }
-        mine.save(&SavedRecord {
-            runs: 2,
-            ..record("D2", "scout")
-        }); // a revision updates in place
-        store.records_for("lead-2").save(&record("D1", "builder"));
-    }
-    let store = Store::open(dir.path()).unwrap();
-    let loaded = store.records_for("lead-1").load();
-    assert_eq!(
-        loaded.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-        ["D1", "D2", "D10"],
-        "D10 after D2, not after D1"
-    );
-    assert_eq!(loaded[1].runs, 2);
-    assert_eq!(store.records_for("lead-2").load().len(), 1);
 }

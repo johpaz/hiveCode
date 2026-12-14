@@ -1,8 +1,46 @@
 # Port a Rust sobre el SDK de Hive Agents
 
 Estado: **el TypeScript se eliminó del repositorio (queda en el historial de git)**. Objetivo cumplido: un solo binario `hivecode` en Rust, sin Bun/Node, construido sobre `hive-agent-core`
-(`../hiveRust/hiveSDK-Rust/crates/hive-core`). (texto histórico del port:)
+(desde el release publicado del SDK, fijado por etiqueta en `Cargo.toml`). (texto histórico del port:)
 
+
+
+## Rediseño 0.2.0: un solo agente
+
+**Lo que sigue describe el port por etapas; el enjambre, el harness por rutas, `--swarm`,
+`task_delegate*`, `task_revise`, los perfiles `scout/builder/verifier/spider`, las especialidades, el
+explorador y la vista ENJAMBRE se retiraron del código local. El SDK (`hive-agent-core`) no se tocó.**
+Los apartados históricos de abajo que los mencionan ya no describen el binario.
+
+Tarea `reservas2` (proyecto existente con autenticación y permisos, 29 pruebas ocultas, una corrida
+por celda):
+
+| Modelo | Un agente | Enjambre |
+|---|---|---|
+| DeepSeek (`deepseek-flash`) | 29/29 · 1,4 min | 29/29 · 8,3 min |
+| Qwen4-35B local (ctx 50 000) | 29/29 · 6,8 min | 29/29 · 27,1 min |
+| Gemini (`gemini-3.8-flash`) | 29/29 · 5,0 min | 17/29 · 9,9 min (`RepeatedToolResult`) |
+
+Un explorador de solo lectura (`explorar`, hasta 3 en paralelo) se probó después, leyendo este mismo
+repositorio en modo `plan` (una pregunta, una corrida por celda, respuestas equivalentes y bien citadas
+en todas):
+
+| Modelo | BEE solo | Con `explorar` |
+|---|---|---|
+| Gemini | 65 s | 136 s |
+| DeepSeek | 16 s | 51 s |
+| Qwen4 local | 50 s | más de 681 s (se cortó) |
+
+Más lento en los tres sin mejor respuesta, así que se quitó. Coincide con «Unhobbling agent harnesses»
+(evitar roles fijos y delegación obligatoria). No se midió el caso en que podría ayudar (una ventana de
+50 000 tokens llena de lectura); si se quiere reabrir, hay que medirlo antes.
+
+Queda **BEE**, un solo agente con todas las herramientas; comprueba con `verify_run` (se eliminó la
+verificación y reparación impuestas, `checks::verify`). Modo `plan`: BEE termina el plan con `[PLAN]` y
+eso activa la aprobación en la TUI. Siguen el presupuesto opcional, `report_issue`, las señales de
+recursos, los límites por modelo desde la base, `provider load` y adjuntar imágenes. `--resume` ya no
+depende de `--swarm`; `cron add` y Telegram perdieron `--swarm`. La colección `hivecode_findings_v1`
+ya no se usa.
 
 ## Workspace
 
@@ -13,8 +51,6 @@ Estado: **el TypeScript se eliminó del repositorio (queda en el historial de gi
 | `crates/hivecode-tools` | Herramientas que el SDK no trae, vía el trait `ToolSet` del host. Hoy: `git_status`, `git_diff`, `git_log`, `git_branch`, `git_commit` (mismos nombres y formas que el TS; confinadas a la raíz del proyecto, sin argumento `path`; `files` de `git_commit` es una lista; refusan argumentos que git tomaría por opciones o rutas fuera del proyecto). | Hecho, con `git` real en pruebas |
 | `crates/hivecode-verify` | Qué significa «verificar» en cada ecosistema (port de `tools/code/ecosystems.ts`): Python, Java/Kotlin, Go, Rust, .NET, PHP, Ruby, Swift, CMake, Elixir, Dart/Flutter, Scala, Makefile, y `.hivecode/verify.json` que manda sobre lo detectado. Una cadena de herramientas ausente se reporta como «no se comprobará», nunca como fallo. Más un ejecutor con plazo y cola de salida acotada. | Hecho, incluido JS/TS (ver abajo) |
 | `crates/hivecode-index` | Índice de código del proyecto (port de `source-index.ts` y `source-symbols.ts`): símbolos con rango de líneas (TS/JS y Rust, con las mismas expresiones que el TS), importaciones relativas resueltas a archivos, dependientes, pruebas asociadas. Rutas relativas a la raíz. Se reconstruye perezosamente: `sync` hace `stat` de todo y solo re-lee lo que cambió. No indexa `node_modules`, secretos, `.env*`, generados, lockfiles ni binarios. | Hecho, en memoria |
-| `crates/hivecode-swarm` | El enjambre (Etapa 3, primera parte): BEE como líder con `task_delegate` y `task_delegate_group` (paralelo, con `after` entre tareas), perfiles `scout`, `builder`, `verifier`, `spider` con sus herramientas, instancias `builder#2`/`#3` con copia privada de git que se fusiona al terminar. | Hecho el núcleo y `task_revise`; faltan más perfiles |
-| `crates/hivecode-harness` | El harness (port de `profile-harness.ts`, `task-weight.ts`, `deterministic-checks.ts`): pesa la tarea (enunciado + hechos del proyecto), elige ruta (conversación / cambio acotado / feature), verifica ejecutando el proyecto y reparte los ciclos de reparación. | Hecho sin Spec Kit; sin filas `harnessTasks` ni reanudación |
 | `crates/hivecode-store` | Persistencia en la misma HiveDB que las sesiones del SDK (`SessionStore::from_db`): historial de corridas (`hivecode_runs_v1`), informes del scout por proyecto (`hivecode_findings_v1`) y parches integrados para poder deshacer una corrida (`hivecode_patches_v1`). Colecciones versionadas por nombre. | Hecho; faltan filas de harness y recuperar corridas interrumpidas |
 | `crates/hivecode-adr` | Decisiones de arquitectura del proyecto (port de `adr/loader|analyzer|risk.ts`): lee `adrs/*.md` (título = primer `#`, estado = `**Status**: accepted|proposed|deprecated|superseded`, `accepted` por defecto), cruza un archivo con las ADR que hablan de él (ruta → medio, nombre → bajo, título hecho a su nombre y aceptada → alto) y califica el riesgo de cambiarlo: `critical` si una ADR aceptada se llama como el archivo, `high` si una aceptada nombra su carpeta, y un archivo de schema/migración/`.sql` nunca baja de `high`. | Hecho |
 | `crates/hivecode-app` | Binario `hivecode`. Hoy solo `run` y `--version`. | Etapa 1 parcial |
@@ -105,8 +141,8 @@ Por decisión expresa del usuario se borraron `packages/{core,code,cli,mcp,skill
 de 153 MB. Todo sigue en el historial de git (último commit con TS: `32bd89f`). Se conservó
 `packages/hivetui` (la TUI, ya en Rust). Las skills empaquetadas se movieron a `skills/` y las lee
 `hivecode-skills` (sin `spec-kit`, que no se porta). CI (`ci.yml`), release (`release.yml`) y
-`scripts/release.sh` pasaron a ser solo Rust; descargan el SDK junto a este repositorio (secreto
-`SDK_TOKEN` si el SDK es privado). **Sin verificar**: los dos workflows no se han ejecutado en GitHub.
+`scripts/release.sh` pasaron a ser solo Rust. **El SDK ya no se enlaza por ruta relativa**: `hive-agent-core` viene del
+release publicado (`git`, etiqueta `v0.1.0`, en `Cargo.toml`), así que CI y release usan un solo checkout y no necesitan token. **Sin verificar**: los dos workflows no se han ejecutado en GitHub.
 
 ### Lo que existía en el TS y NO tiene equivalente en Rust
 - `auth`/`free` (login con el backend del operador y
@@ -143,3 +179,29 @@ de 153 MB. Todo sigue en el historial de git (último commit con TS: `32bd89f`).
   evidencia (como el TS); con 10 o más, lista las cargadas y nunca llamadas (candidatas a quitar). Solo informa:
   cambiar un perfil sigue siendo una decisión. Limitación: un rol solo cuenta en una corrida si llamó alguna
   herramienta, y no se recogen las capacidades «descubiertas» con búsqueda ni los tokens del arranque.
+
+### El SDK como dependencia publicada (2026-11-18)
+`hive-agent-core` se toma de `https://github.com/johpaz/hiveSDK-Rust.git` etiqueta `v0.1.0` (commit `5e4f82bf`). Comprobado:
+compila y pasa las pruebas del workspace. **No se usa el binario del gateway** (`hive-gateway-rust` del release): exige un
+perfil Hive existente (`HIVE_HOME/data/hivedb`; con uno vacío se niega a arrancar) y `libdbus-1.so.3` en tiempo de ejecución,
+y es otro producto (canales, voz, OCR). El motor ya va compilado dentro del binario de `hivecode`.
+
+### Configuración de la versión anterior y onboarding (2026-11-18)
+- **Importación** (`crates/hivecode-app/src/legacy.rs`): si existe `<home>/data/hivedb` (la base del TS) y no hay `config.json` ni
+  `legacy-import.json`, el primer arranque (`hivecode`, `run` o `provider …`) importa **solo ajustes**: los proveedores de modelos
+  con modelo configurado (`providers` + `codeConfig`: `default_provider`, `provider_model_<id>`) a `config.json`. Los de voz
+  (ElevenLabs, Piper), los desactivados, los que no tienen modelo y `codex` (login de ChatGPT) no se importan. No se importa
+  historial, memoria ni nada más. **La base del TS nunca se abre en su sitio**: se copia (`collections.redb` y `meta.json`) a una
+  carpeta temporal dentro de `<home>`, se lee la copia y se borra; una prueba comprueba que el original no cambia ni un byte.
+  Se hace una sola vez (`legacy-import.json` guarda el resultado, también si falló); `hivecode provider import-legacy [--force]`
+  lo repite (sin `--force` conserva lo que ya haya en `config.json`). En la TUI el aviso sale en la **barra de estado**: no puede ir al historial, porque la TUI solo pinta su pantalla de bienvenida mientras el historial está vacío y cualquier entrada la quitaría (fallo que apareció así en la primera versión).
+- **Claves**: no se copian. Si `hivecode` no tiene la clave de un proveedor en su llavero (servicio `hivecode`), lee en **solo
+  lectura** la que dejó el TS (servicio `hive-code`, cuenta `provider.<id>`; en Linux por Secret Service buscando la cuenta en
+  `username`, `account` o `name`, como hace el gateway del SDK). `HIVECODE_SECRETS_FILE` desactiva ese respaldo (así las pruebas
+  nunca tocan el llavero real). **Sin verificar contra un llavero real**: la coincidencia de atributos está probada con datos
+  sintéticos, no con las entradas de Bun.
+- **Onboarding en la TUI**: sin proveedor configurado, al arrancar la TUI mantiene su pantalla de bienvenida y abre encima el formulario de
+  `/provider add` (nombre, catálogo, modelo, ventana, clave); no escribe nada en el historial. Antes quedaba en «sin configurar» sin decir nada.
+- Verificado con una copia de los datos reales del TS (en un perfil temporal): importó deepseek (activo), gemini, hiveagents,
+  opencode-go y openrouter con sus modelos, y omitió codex.
+- La insignia fija «bun» de la cabecera y de la bienvenida de la TUI (herencia del TS) ahora dice «rust».

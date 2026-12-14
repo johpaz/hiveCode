@@ -84,14 +84,22 @@ impl TaskProjectionState {
             });
         }
 
-        if matches!(status.as_str(), "running" | "planning" | "approval" | "paused") {
+        if matches!(
+            status.as_str(),
+            "running" | "planning" | "approval" | "paused"
+        ) {
             self.active_task_id = Some(task_id);
         } else if self.active_task_id.as_deref() == Some(task_id.as_str()) {
             self.active_task_id = self
                 .tasks
                 .iter()
                 .rev()
-                .find(|task| matches!(task.status.as_str(), "running" | "planning" | "approval" | "paused"))
+                .find(|task| {
+                    matches!(
+                        task.status.as_str(),
+                        "running" | "planning" | "approval" | "paused"
+                    )
+                })
                 .map(|task| task.task_id.clone());
         }
 
@@ -121,7 +129,18 @@ impl TaskProjectionState {
             _ => existing_status.unwrap_or_else(|| "running".to_string()),
         };
 
-        self.upsert(task_id.to_string(), None, status, None, None, None, None, None, None, None);
+        self.upsert(
+            task_id.to_string(),
+            None,
+            status,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
 
         if let Some(task) = self.tasks.iter_mut().find(|task| task.task_id == task_id) {
             match worker_status {
@@ -176,7 +195,10 @@ mod tests {
         assert_eq!(state.tasks[0].title, "Fix auth");
         assert_eq!(state.tasks[0].status, "completed");
         assert!(state.tasks[0].isolated);
-        assert_eq!(state.tasks[0].integration_status.as_deref(), Some("isolated"));
+        assert_eq!(
+            state.tasks[0].integration_status.as_deref(),
+            Some("isolated")
+        );
         assert_eq!(state.active_task_id, None);
     }
 

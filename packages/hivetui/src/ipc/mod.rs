@@ -44,15 +44,21 @@ struct IpcEnvelope {
 fn flatten_envelope(env: IpcEnvelope) -> Option<String> {
     let payload_str = sonic_rs::to_string(&env.payload).ok()?;
     let mut metadata = Vec::with_capacity(2);
-    if let Some(session_id) = &env.session_id {
-        if !payload_str.contains(r#""session_id""#) {
-            metadata.push(format!(r#""session_id":{}"#, sonic_rs::to_string(session_id).ok()?));
-        }
+    if let Some(session_id) = &env.session_id
+        && !payload_str.contains(r#""session_id""#)
+    {
+        metadata.push(format!(
+            r#""session_id":{}"#,
+            sonic_rs::to_string(session_id).ok()?
+        ));
     }
-    if let Some(task_id) = &env.task_id {
-        if !payload_str.contains(r#""task_id""#) {
-            metadata.push(format!(r#""task_id":{}"#, sonic_rs::to_string(task_id).ok()?));
-        }
+    if let Some(task_id) = &env.task_id
+        && !payload_str.contains(r#""task_id""#)
+    {
+        metadata.push(format!(
+            r#""task_id":{}"#,
+            sonic_rs::to_string(task_id).ok()?
+        ));
     }
     let metadata = if metadata.is_empty() {
         String::new()
@@ -64,7 +70,12 @@ fn flatten_envelope(env: IpcEnvelope) -> Option<String> {
         format!(r#"{{"type":"{}"{}}}"#, env.msg_type, metadata)
     } else {
         // payload_str empieza con '{' → lo reemplazamos con '"type":"...",`
-        format!(r#"{{"type":"{}"{},{}"#, env.msg_type, metadata, &payload_str[1..])
+        format!(
+            r#"{{"type":"{}"{},{}"#,
+            env.msg_type,
+            metadata,
+            &payload_str[1..]
+        )
     };
     Some(flat)
 }
@@ -82,14 +93,14 @@ pub enum BunMessage {
         session_id: String,
         workers: Vec<String>,
         // Campos del protocolo legado (tui-launcher.ts) — todos opcionales
-        mode:         Option<String>,
-        provider:     Option<String>,
-        model:        Option<String>,
+        mode: Option<String>,
+        provider: Option<String>,
+        model: Option<String>,
         project_name: Option<String>,
         project_path: Option<String>,
-        version:      Option<String>,
-        task_count:   Option<u32>,
-        token_count:  Option<u64>,
+        version: Option<String>,
+        task_count: Option<u32>,
+        token_count: Option<u64>,
     },
 
     // ── Respuesta del agente (streaming + batch) ───────────────────────────────
@@ -136,8 +147,15 @@ pub enum BunMessage {
     },
 
     SwarmCollaboration {
-        event_id: String, delegation_id: String, task_id: Option<String>, session_id: Option<String>,
-        from: String, to: String, kind: String, summary: String, at: u64,
+        event_id: String,
+        delegation_id: String,
+        task_id: Option<String>,
+        session_id: Option<String>,
+        from: String,
+        to: String,
+        kind: String,
+        summary: String,
+        at: u64,
     },
 
     // ── Workers y coordinador ──────────────────────────────────────────────────
@@ -341,15 +359,15 @@ pub enum BunMessage {
 
     // ── ADRs (storage → Bun → TUI) ────────────────────────────────────────────
     AdrUpdate {
-        path:    String,
-        title:   String,
+        path: String,
+        title: String,
         content: String,
-        status:  String,
+        status: String,
     },
 
     // ── Diff activo (git diff → Bun → TUI) ────────────────────────────────────
     FileDiff {
-        path:   String,
+        path: String,
         branch: Option<String>,
         stats_added: Option<u32>,
         stats_removed: Option<u32>,
@@ -448,14 +466,24 @@ pub enum BunMessage {
     },
 
     // ── Snapshots de inicio (dump de estado al conectar) ───────────────────────
-    WorkersSnapshot { workers: Vec<WorkerSnapshotEntry> },
-    FilesSnapshot   { files:   Vec<FileSnapshotEntry>   },
+    WorkersSnapshot {
+        workers: Vec<WorkerSnapshotEntry>,
+    },
+    FilesSnapshot {
+        files: Vec<FileSnapshotEntry>,
+    },
 
     // ── No-ops: Bun puede enviar estos; los ignoramos sin romper el parser ─────
-    QuickMenu { items: Vec<IpcCommandMenuItem> },
+    QuickMenu {
+        items: Vec<IpcCommandMenuItem>,
+    },
     Suspend,
     Resume,
-    ContextUpdate { agent: String, key: String, scope: String },
+    ContextUpdate {
+        agent: String,
+        key: String,
+        scope: String,
+    },
     /// Progreso del Librarian mientras destila memoria de proyecto.
     LibrarianProgress {
         status: String,
@@ -619,7 +647,7 @@ pub struct DiffLine {
 pub struct WorkerSnapshotEntry {
     pub parent_id: Option<String>,
     pub task_id: Option<String>,
-    pub name:   String,
+    pub name: String,
     pub status: String,
     pub detail: Option<String>,
     pub display_name: Option<String>,
@@ -713,10 +741,10 @@ pub struct HaltStateIpc {
 
 #[derive(Debug, Deserialize)]
 pub struct FileSnapshotEntry {
-    pub path:      String,
-    pub risk:      String,
+    pub path: String,
+    pub risk: String,
     pub operation: String,
-    pub agent:     String,
+    pub agent: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -801,6 +829,12 @@ pub struct IpcSettingsProvider {
     /// Provider display names keyed by stable API identifier.
     #[serde(default)]
     pub model_names: std::collections::HashMap<String, String>,
+    /// Modelo que el backend del provider está montando ahora (vacío si ninguno) y el texto de
+    /// progreso que se muestra en su fila, p. ej. `Cargando 12s`.
+    #[serde(default)]
+    pub loading_model: String,
+    #[serde(default)]
+    pub loading_text: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -866,15 +900,28 @@ pub struct IpcModalField {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum TuiMessage {
     Ready,
-    Submit { input: String },
-    Rollback { checkpoint_id: String },
+    Submit {
+        input: String,
+    },
+    Rollback {
+        checkpoint_id: String,
+    },
     /// Continuar una tarea que quedó a medias cuando el proceso murió. Lo envía
     /// el badge `▶ RESUME` del panel, que hasta ahora solo se dibujaba: sin este
     /// mensaje el aviso no tenía ninguna acción detrás.
-    TaskResume { task_id: String },
-    ModeChange { mode: String },
-    ModalSubmit { command: String, values: std::collections::HashMap<String, String> },
-    ModalCancel { command: String },
+    TaskResume {
+        task_id: String,
+    },
+    ModeChange {
+        mode: String,
+    },
+    ModalSubmit {
+        command: String,
+        values: std::collections::HashMap<String, String>,
+    },
+    ModalCancel {
+        command: String,
+    },
     /// Activar un provider ya elegido en la TUI, opcionalmente Guardando su API
     /// key en el keystore. Sustituye a mandar `/provider set <id>` como `Submit`:
     /// ese camino ignoraba el id y Bun volvía a abrir la lista completa de
@@ -882,7 +929,10 @@ pub enum TuiMessage {
     ///
     /// `api_key` llega en `None` cuando el provider ya tenía clave o usa login
     /// de navegador; Bun no vuelve a preguntar.
-    ProviderActivate { provider_id: String, api_key: Option<String> },
+    ProviderActivate {
+        provider_id: String,
+        api_key: Option<String>,
+    },
     InfoModalClose,
     /// Confirma a Bun que la TUI soltó el terminal y ya puede usarlo.
     /// Sin esto `suspendTui()` en tui-launcher.ts nunca resuelve.
@@ -890,7 +940,10 @@ pub enum TuiMessage {
     /// Solicita a Bun que envíe un SettingsData con el estado actual de la configuración.
     RequestSettings,
     /// Respuesta a `BunMessage::ToolApprovalRequest`.
-    ToolApprovalResponse { request_id: String, approve: bool },
+    ToolApprovalResponse {
+        request_id: String,
+        approve: bool,
+    },
     Exit,
 }
 
@@ -915,7 +968,12 @@ impl IpcChannels {
         let (_, normal) = mpsc::channel(1);
         let (_, low) = mpsc::channel(1);
         let (tx, _) = mpsc::channel(1);
-        Self { critical, normal, low, tx }
+        Self {
+            critical,
+            normal,
+            low,
+            tx,
+        }
     }
 }
 
@@ -1041,7 +1099,12 @@ mod tests {
         // Sobre tal como lo produce `wrap()` en packages/core/src/ipc/envelope.ts.
         let line = r#"{"protocol_version":1,"priority":"critical","seq":3,"session_id":"s1","type":"tool_approval_request","payload":{"request_id":"tool-approval-x-1","agent":"builder","tool":"fs_write","summary":"{\"path\":\"a.txt\"}","detail":"{}"}}"#;
         match parse(line) {
-            BunMessage::ToolApprovalRequest { request_id, agent, tool, .. } => {
+            BunMessage::ToolApprovalRequest {
+                request_id,
+                agent,
+                tool,
+                ..
+            } => {
                 assert_eq!(request_id, "tool-approval-x-1");
                 assert_eq!(agent, "builder");
                 assert_eq!(tool, "fs_write");
@@ -1057,7 +1120,10 @@ mod tests {
             approve: true,
         })
         .unwrap();
-        assert!(json.contains(r#""type":"tool_approval_response""#), "{json}");
+        assert!(
+            json.contains(r#""type":"tool_approval_response""#),
+            "{json}"
+        );
         assert!(json.contains(r#""request_id":"r1""#), "{json}");
         assert!(json.contains(r#""approve":true"#), "{json}");
     }
@@ -1077,7 +1143,15 @@ mod tests {
             r#"{"protocol_version":1,"priority":"normal","seq":1,"type":"tool_call","payload":{"agent":"a1","tool":"fs_write","call_id":"c1","args_summary":"{ \"path\": \"src/auth/token.ts\" }","bee_state":"writing","task_id":"task-9","at":1700000000000}}"#,
         );
         match msg {
-            BunMessage::ToolCall { agent, tool, call_id, args_summary, bee_state, task_id, at } => {
+            BunMessage::ToolCall {
+                agent,
+                tool,
+                call_id,
+                args_summary,
+                bee_state,
+                task_id,
+                at,
+            } => {
                 assert_eq!(agent, "a1");
                 assert_eq!(tool, "fs_write");
                 assert_eq!(call_id, "c1");
@@ -1096,7 +1170,13 @@ mod tests {
             r#"{"protocol_version":1,"priority":"normal","seq":2,"type":"tool_done","payload":{"agent":"a1","tool":"fs_write","call_id":"c1","ok":true,"duration_ms":412,"result_summary":"+14 -3","at":1700000000412}}"#,
         );
         match msg {
-            BunMessage::ToolDone { ok, duration_ms, call_id, result_summary, .. } => {
+            BunMessage::ToolDone {
+                ok,
+                duration_ms,
+                call_id,
+                result_summary,
+                ..
+            } => {
                 assert!(ok);
                 assert_eq!(duration_ms, 412, "una duración perdida se ve como 0 ms");
                 assert_eq!(call_id, "c1");
@@ -1126,7 +1206,12 @@ mod tests {
             r#"{"protocol_version":1,"priority":"normal","seq":4,"type":"esperando","payload":{"agent":"topo","esperando_a":["condor"],"razon":"dependencia","at":1700000000000}}"#,
         );
         match msg {
-            BunMessage::Esperando { agent, esperando_a, razon, .. } => {
+            BunMessage::Esperando {
+                agent,
+                esperando_a,
+                razon,
+                ..
+            } => {
                 assert_eq!(agent, "topo");
                 assert_eq!(razon, "dependencia");
                 assert_eq!(esperando_a, vec!["condor".to_string()]);
@@ -1142,7 +1227,9 @@ mod tests {
             r#"{"protocol_version":1,"priority":"normal","seq":5,"type":"esperando","payload":{"agent":"topo","esperando_a":[],"razon":"dependencia","at":1}}"#,
         );
         match msg {
-            BunMessage::Esperando { esperando_a, razon, .. } => {
+            BunMessage::Esperando {
+                esperando_a, razon, ..
+            } => {
                 assert!(esperando_a.is_empty());
                 assert_eq!(razon, "dependencia");
             }
@@ -1183,7 +1270,12 @@ mod tests {
         let flat = flatten_envelope(env).unwrap();
         let msg = sonic_rs::from_str::<BunMessage>(&flat).expect("debe parsear");
         match msg {
-            BunMessage::ToolCall { call_id, bee_state, task_id, .. } => {
+            BunMessage::ToolCall {
+                call_id,
+                bee_state,
+                task_id,
+                ..
+            } => {
                 assert_eq!(call_id, "c9");
                 assert_eq!(bee_state, "");
                 assert!(task_id.is_none());
@@ -1200,7 +1292,10 @@ mod tests {
             r#"{"protocol_version":1,"priority":"low","seq":11,"type":"roster_snapshot","payload":{"agentes":[{"id":"agent-1","rol":"backend","alias":"Topo","funcion":"Excava la infraestructura.","nivel":2,"tools":["fs_read","fs_write"],"mcp":[{"name":"obscura","state":"apagado"}]}],"mcp_servers":[{"id":"s1","name":"obscura","tools":37,"state":"apagado"}]}}"#,
         );
         match msg {
-            BunMessage::RosterSnapshot { agentes, mcp_servers } => {
+            BunMessage::RosterSnapshot {
+                agentes,
+                mcp_servers,
+            } => {
                 assert_eq!(agentes.len(), 1);
                 let a = &agentes[0];
                 assert_eq!(a.id, "agent-1");
@@ -1227,7 +1322,10 @@ mod tests {
             r#"{"protocol_version":1,"priority":"low","seq":12,"type":"roster_snapshot","payload":{"agentes":[{"id":"h1","rol":"scout","alias":"Hormiga-01","nivel":5,"tools":[]}]}}"#,
         );
         match msg {
-            BunMessage::RosterSnapshot { agentes, mcp_servers } => {
+            BunMessage::RosterSnapshot {
+                agentes,
+                mcp_servers,
+            } => {
                 let a = &agentes[0];
                 assert_eq!(a.alias, "Hormiga-01");
                 assert_eq!(a.funcion, "");
@@ -1248,7 +1346,11 @@ mod tests {
         let msg = sonic_rs::from_str::<BunMessage>(&flat).unwrap();
 
         match msg {
-            BunMessage::ActivityUpdate { task_id, coordinator, .. } => {
+            BunMessage::ActivityUpdate {
+                task_id,
+                coordinator,
+                ..
+            } => {
                 assert_eq!(task_id.as_deref(), Some("task-1"));
                 assert_eq!(coordinator, "backend");
             }
@@ -1273,7 +1375,8 @@ mod tests {
 
     #[test]
     fn worker_update_keeps_new_dashboard_fields_optional() {
-        let raw = r#"{"type":"worker_update","worker":"backend","phase":"editing","status":"running"}"#;
+        let raw =
+            r#"{"type":"worker_update","worker":"backend","phase":"editing","status":"running"}"#;
         let msg = sonic_rs::from_str::<BunMessage>(raw).unwrap();
 
         match msg {
@@ -1361,7 +1464,10 @@ mod tests {
                 halt,
             } => {
                 assert_eq!(workers.len(), 1);
-                assert_eq!(workers[0].current_action.as_deref(), Some("escribiendo handler"));
+                assert_eq!(
+                    workers[0].current_action.as_deref(),
+                    Some("escribiendo handler")
+                );
                 assert_eq!(workers[0].iteration_total, Some(5));
                 assert_eq!(blackboard_events[0].event_type, "DECISION");
                 assert_eq!(conflicts[0].file.as_deref(), Some("src/auth.ts"));

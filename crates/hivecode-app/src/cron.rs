@@ -110,15 +110,10 @@ pub async fn command(mut args: Vec<String>) -> Res {
 }
 
 fn add(mut args: Vec<String>) -> Res {
-    let usage = "uso: hivecode cron add NOMBRE (--cron \"EXPR\" [--tz ZONA] | --every-seconds N) --task \"TEXTO\" [--root DIR] [--mode plan|auto] [--swarm]";
+    let usage = "uso: hivecode cron add NOMBRE (--cron \"EXPR\" [--tz ZONA] | --every-seconds N) --task \"TEXTO\" [--root DIR] [--mode plan|auto]";
     let name = (!args.is_empty() && !args[0].starts_with("--"))
         .then(|| args.remove(0))
         .ok_or(usage)?;
-    let swarm = args
-        .iter()
-        .position(|a| a == "--swarm")
-        .map(|i| args.remove(i))
-        .is_some();
     let (cron, tz) = (take(&mut args, "--cron")?, take(&mut args, "--tz")?);
     let every = take(&mut args, "--every-seconds")?;
     let task = take(&mut args, "--task")?
@@ -151,7 +146,7 @@ fn add(mut args: Vec<String>) -> Res {
     let spec: ScheduleSpec = serde_json::from_value(json!({
         "schedule": schedule,
         "job": {"kind": "task", "lane": name, "max_attempts": 1,
-                "payload": {"task": task, "root": root, "mode": mode, "swarm": swarm}},
+                "payload": {"task": task, "root": root, "mode": mode}},
     }))?;
     let (_store, queue) = queue()?;
     let created = queue.create_schedule(&name, spec).map_err(|e| {
@@ -237,9 +232,6 @@ async fn execute(job: Job, cancel: CancellationToken) -> hive_agent_core::Result
         "--root",
         p["root"].as_str().unwrap_or("."),
     ]);
-    if p["swarm"] == true {
-        command.arg("--swarm");
-    }
     command.arg(p["task"].as_str().unwrap_or_default());
     command
         .stdin(Stdio::null())

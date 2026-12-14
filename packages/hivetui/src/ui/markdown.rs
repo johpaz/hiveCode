@@ -1,9 +1,12 @@
 use crate::{
-    term::{Canvas, Rect, Style, AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, DIM, GREEN, SECONDARY, WHITE},
+    term::{
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, Canvas, DIM, GREEN, Rect, SECONDARY, Style,
+        WHITE,
+    },
     ui::{
-        scroll::{render_vertical_scrollbar, ScrollbarState},
-        table::{render_data_table, DataTable, TableAlign, TableCell, TableColumn, TableState},
-        text::{wrap_cells, Overflow},
+        scroll::{ScrollbarState, render_vertical_scrollbar},
+        table::{DataTable, TableAlign, TableCell, TableColumn, TableState, render_data_table},
+        text::{Overflow, wrap_cells},
     },
 };
 
@@ -20,7 +23,12 @@ pub struct MarkdownLine {
 
 impl MarkdownLine {
     pub fn new(text: impl Into<String>, style: Style, indent: u16) -> Self {
-        Self { text: text.into(), style, indent, spans: Vec::new() }
+        Self {
+            text: text.into(),
+            style,
+            indent,
+            spans: Vec::new(),
+        }
     }
 }
 
@@ -103,7 +111,11 @@ pub fn build_markdown_lines(content: &str, width: usize) -> Vec<MarkdownLine> {
             if in_code {
                 let lang = line.trim_start_matches('`').trim();
                 if !lang.is_empty() {
-                    out.push(MarkdownLine::new(format!("code: {lang}"), Style::new().fg(DIM), 0));
+                    out.push(MarkdownLine::new(
+                        format!("code: {lang}"),
+                        Style::new().fg(DIM),
+                        0,
+                    ));
                 }
             }
             continue;
@@ -112,7 +124,11 @@ pub fn build_markdown_lines(content: &str, width: usize) -> Vec<MarkdownLine> {
         if in_code {
             flush_table(&mut out, &mut table_rows, width);
             for wrapped in wrap_cells(line, width.saturating_sub(1), Overflow::Wrap) {
-                out.push(MarkdownLine::new(wrapped, Style::new().fg(GREEN).bg(BG_ELEVATED), 1));
+                out.push(MarkdownLine::new(
+                    wrapped,
+                    Style::new().fg(GREEN).bg(BG_ELEVATED),
+                    1,
+                ));
             }
             continue;
         }
@@ -130,17 +146,55 @@ pub fn build_markdown_lines(content: &str, width: usize) -> Vec<MarkdownLine> {
         if trimmed.is_empty() {
             out.push(MarkdownLine::new("", Style::new().fg(SECONDARY), 0));
         } else if let Some(text) = trimmed.strip_prefix("### ") {
-            push_inline(&mut out, "", text, width, Style::new().fg(AMBER_DIM).bold(), 0);
+            push_inline(
+                &mut out,
+                "",
+                text,
+                width,
+                Style::new().fg(AMBER_DIM).bold(),
+                0,
+            );
         } else if let Some(text) = trimmed.strip_prefix("## ") {
             push_inline(&mut out, "", text, width, Style::new().fg(AMBER).bold(), 0);
         } else if let Some(text) = trimmed.strip_prefix("# ") {
-            push_inline(&mut out, "", text, width, Style::new().fg(AMBER_BRIGHT).bold(), 0);
+            push_inline(
+                &mut out,
+                "",
+                text,
+                width,
+                Style::new().fg(AMBER_BRIGHT).bold(),
+                0,
+            );
         } else if let Some(text) = trimmed.strip_prefix("> ") {
-            push_inline(&mut out, "", text, width.saturating_sub(2), Style::new().fg(DIM), 2);
-        } else if let Some(text) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
-            push_inline(&mut out, "• ", text, width.saturating_sub(2), Style::new().fg(SECONDARY), 1);
+            push_inline(
+                &mut out,
+                "",
+                text,
+                width.saturating_sub(2),
+                Style::new().fg(DIM),
+                2,
+            );
+        } else if let Some(text) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| trimmed.strip_prefix("* "))
+        {
+            push_inline(
+                &mut out,
+                "• ",
+                text,
+                width.saturating_sub(2),
+                Style::new().fg(SECONDARY),
+                1,
+            );
         } else if is_numbered_list(trimmed) {
-            push_inline(&mut out, "", trimmed, width.saturating_sub(2), Style::new().fg(SECONDARY), 1);
+            push_inline(
+                &mut out,
+                "",
+                trimmed,
+                width.saturating_sub(2),
+                Style::new().fg(SECONDARY),
+                1,
+            );
         } else {
             push_inline(&mut out, "", trimmed, width, Style::new().fg(WHITE), 0);
         }
@@ -183,22 +237,29 @@ fn parse_inline(text: &str) -> (String, Vec<Inline>) {
         let c = chars[i];
         let base = if bold { Inline::Bold } else { Inline::Plain };
 
-        if c == '`' {
-            if let Some(end) = find_char(&chars, i + 1, '`').filter(|&e| e > i + 1) {
-                for &ch in &chars[i + 1..end] {
-                    plain.push(ch);
-                    kinds.push(Inline::Code);
-                }
-                i = end + 1;
-                continue;
+        if c == '`'
+            && let Some(end) = find_char(&chars, i + 1, '`').filter(|&e| e > i + 1)
+        {
+            for &ch in &chars[i + 1..end] {
+                plain.push(ch);
+                kinds.push(Inline::Code);
             }
+            i = end + 1;
+            continue;
         }
-        if c == '*' && chars.get(i + 1) == Some(&'*') && (bold || find_bold_close(&chars, i + 2).is_some()) {
+        if c == '*'
+            && chars.get(i + 1) == Some(&'*')
+            && (bold || find_bold_close(&chars, i + 2).is_some())
+        {
             bold = !bold;
             i += 2;
             continue;
         }
-        if c == '*' && chars.get(i + 1).is_some_and(|n| !n.is_whitespace() && *n != '*') {
+        if c == '*'
+            && chars
+                .get(i + 1)
+                .is_some_and(|n| !n.is_whitespace() && *n != '*')
+        {
             let close = (i + 2..chars.len()).find(|&j| {
                 chars[j] == '*' && !chars[j - 1].is_whitespace() && chars.get(j + 1) != Some(&'*')
             });
@@ -211,20 +272,24 @@ fn parse_inline(text: &str) -> (String, Vec<Inline>) {
                 continue;
             }
         }
-        if c == '[' {
-            if let Some(close) = find_char(&chars, i + 1, ']').filter(|&c| chars.get(c + 1) == Some(&'(')) {
-                if let Some(paren) = find_char(&chars, close + 2, ')') {
-                    let label: String = chars[i + 1..close].iter().collect();
-                    let url: String = chars[close + 2..paren].iter().collect();
-                    let shown = if url.is_empty() || label == url { label } else { format!("{label} ({url})") };
-                    for ch in shown.chars() {
-                        plain.push(ch);
-                        kinds.push(base);
-                    }
-                    i = paren + 1;
-                    continue;
-                }
+        if c == '['
+            && let Some(close) =
+                find_char(&chars, i + 1, ']').filter(|&c| chars.get(c + 1) == Some(&'('))
+            && let Some(paren) = find_char(&chars, close + 2, ')')
+        {
+            let label: String = chars[i + 1..close].iter().collect();
+            let url: String = chars[close + 2..paren].iter().collect();
+            let shown = if url.is_empty() || label == url {
+                label
+            } else {
+                format!("{label} ({url})")
+            };
+            for ch in shown.chars() {
+                plain.push(ch);
+                kinds.push(base);
             }
+            i = paren + 1;
+            continue;
         }
         plain.push(c);
         kinds.push(base);
@@ -239,7 +304,14 @@ pub fn strip_inline(text: &str) -> String {
     parse_inline(text).0
 }
 
-fn push_inline(out: &mut Vec<MarkdownLine>, prefix: &str, text: &str, width: usize, style: Style, indent: u16) {
+fn push_inline(
+    out: &mut Vec<MarkdownLine>,
+    prefix: &str,
+    text: &str,
+    width: usize,
+    style: Style,
+    indent: u16,
+) {
     let (plain, kinds) = parse_inline(text);
     let source: Vec<char> = plain.chars().collect();
     let styled = kinds.iter().any(|k| *k != Inline::Plain);
@@ -297,7 +369,9 @@ fn is_table_separator(row: &[String]) -> bool {
         && row.iter().all(|cell| {
             let trimmed = cell.trim();
             !trimmed.is_empty()
-                && trimmed.chars().all(|ch| ch == '-' || ch == ':' || ch == ' ')
+                && trimmed
+                    .chars()
+                    .all(|ch| ch == '-' || ch == ':' || ch == ' ')
         })
 }
 
@@ -312,7 +386,8 @@ fn flush_table(out: &mut Vec<MarkdownLine>, table_rows: &mut Vec<Vec<String>>, w
         return;
     }
 
-    let col_width = ((width.saturating_sub(column_count.saturating_sub(1))) / column_count).max(3) as u16;
+    let col_width =
+        ((width.saturating_sub(column_count.saturating_sub(1))) / column_count).max(3) as u16;
     let columns: Vec<TableColumn> = (0..column_count)
         .map(|idx| TableColumn::fixed(format!("c{idx}"), col_width, TableAlign::Left))
         .collect();
@@ -341,11 +416,19 @@ fn flush_table(out: &mut Vec<MarkdownLine>, table_rows: &mut Vec<Vec<String>>, w
         &columns,
         &rows,
         TableState::default(),
-        &DataTable { show_header: false, zebra: false, ..DataTable::default() },
+        &DataTable {
+            show_header: false,
+            zebra: false,
+            ..DataTable::default()
+        },
     );
 
     for row in canvas.to_text_rows() {
-        out.push(MarkdownLine::new(row.trim_end().to_string(), Style::new().fg(SECONDARY), 0));
+        out.push(MarkdownLine::new(
+            row.trim_end().to_string(),
+            Style::new().fg(SECONDARY),
+            0,
+        ));
     }
     table_rows.clear();
 }
@@ -372,11 +455,19 @@ mod tests {
         assert!(lines.iter().any(|line| line.text.contains("• item")));
         assert!(lines.iter().any(|line| line.text.contains("const x")));
         assert!(lines.iter().any(|line| line.text.contains("one")));
-        assert!(lines.iter().all(|line| crate::ui::text::cell_width(&line.text) <= 30));
+        assert!(
+            lines
+                .iter()
+                .all(|line| crate::ui::text::cell_width(&line.text) <= 30)
+        );
     }
 
     fn flat(lines: &[MarkdownLine]) -> String {
-        lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("\n")
+        lines
+            .iter()
+            .map(|l| l.text.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
@@ -394,7 +485,12 @@ mod tests {
     fn inline_code_links_and_italic() {
         let lines = build_markdown_lines("usa `bun test` y *mira* [docs](https://x.dev)", 80);
         assert_eq!(lines[0].text, "usa bun test y mira docs (https://x.dev)");
-        assert!(lines[0].spans.iter().any(|(t, st)| t == "bun test" && st.fg == GREEN));
+        assert!(
+            lines[0]
+                .spans
+                .iter()
+                .any(|(t, st)| t == "bun test" && st.fg == GREEN)
+        );
     }
 
     #[test]
@@ -413,6 +509,11 @@ mod tests {
             let joined: String = l.spans.iter().map(|(t, _)| t.as_str()).collect();
             assert_eq!(joined, l.text);
         }
-        assert!(lines.iter().flat_map(|l| &l.spans).any(|(t, st)| st.bold && t.contains("dos")));
+        assert!(
+            lines
+                .iter()
+                .flat_map(|l| &l.spans)
+                .any(|(t, st)| st.bold && t.contains("dos"))
+        );
     }
 }

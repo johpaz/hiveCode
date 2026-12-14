@@ -1,6 +1,6 @@
 use crate::{
     state::AppState,
-    term::{Canvas, Rect, Style, AMBER, CYAN, DIM, GREEN, RED},
+    term::{AMBER, CYAN, Canvas, DIM, GREEN, RED, Rect, Style},
     ui::truncate_cells,
 };
 
@@ -10,7 +10,11 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     }
     canvas.fill_rect(area, ' ', Style::new());
 
-    let mode = if state.history_nav_mode { "NAV" } else { "INPUT" };
+    let mode = if state.history_nav_mode {
+        "NAV"
+    } else {
+        "INPUT"
+    };
     let mode_style = if state.history_nav_mode {
         Style::new().fg(GREEN).bold()
     } else {
@@ -62,7 +66,11 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         let prefix = if state.running { "⟳ " } else { "" };
         (
             format!("{prefix}{}", state.status_msg),
-            if state.running { Style::new().fg(CYAN) } else { Style::new().fg(DIM) },
+            if state.running {
+                Style::new().fg(CYAN)
+            } else {
+                Style::new().fg(DIM)
+            },
         )
     } else if typing {
         // Con texto en el input las flechas y las letras son edición, no atajos.

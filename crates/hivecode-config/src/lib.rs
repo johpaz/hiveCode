@@ -25,9 +25,29 @@ pub struct ProviderConfig {
     /// Overrides the preset's URL (a proxy, a local server).
     pub base_url: Option<String>,
     pub model: Option<String>,
+    /// The models the provider offers, as last read from its API (`hivecode provider models NAME
+    /// --save`, or Refresh in the TUI). The key belongs to the provider, so one provider serves all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    /// Vision projector (`mmproj`) of each model that has one: model name -> path on the backend. A
+    /// HiveAgents backend loads a model with vision only when its load request names the projector.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mmproj: std::collections::BTreeMap<String, String>,
     pub context_window: Option<u64>,
+    /// What each model of the provider can do, read from the model catalog of the previous version's
+    /// database (`hivecode provider limits`): model -> context window and output limit.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub limits: std::collections::BTreeMap<String, ModelLimits>,
     /// Name of an environment variable that holds this provider's key.
     pub key_env: Option<String>,
+}
+
+/// The size of a model's window and the most it can write in one answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelLimits {
+    pub context_window: Option<u64>,
+    pub max_output_tokens: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -142,11 +162,13 @@ impl Keyring {
     const SERVICE: &'static str = "hivecode";
 }
 impl Secrets for Keyring {
+    /// The key hivecode saved, else the one the previous (TypeScript) hivecode kept for that provider.
     fn get(&self, name: &str) -> Option<String> {
         keyring::Entry::new(Self::SERVICE, name)
-            .ok()?
-            .get_password()
             .ok()
+            .and_then(|entry| entry.get_password().ok())
+            .filter(|k| !k.is_empty())
+            .or_else(|| legacy_key(name))
     }
     fn set(&self, name: &str, key: &str) -> Result<()> {
         Ok(keyring::Entry::new(Self::SERVICE, name)?.set_password(key)?)
@@ -246,6 +268,58 @@ impl Secrets for MemorySecrets {
 pub enum KeySource {
     Env(String),
     Keyring,
+}
+
+/// Service under which the previous (TypeScript) hivecode kept provider keys in the system keyring
+/// (`Bun.secrets`): account `provider.<id>`. Read-only here: hivecode never writes or deletes them.
+pub const LEGACY_SERVICE: &str = "hive-code";
+
+/// Whether a keyring item's attributes name `provider.<id>` as its account. Different libsecret clients
+/// store the account as `username`, `account` or `name`.
+pub fn is_legacy_account(
+    attributes: &std::collections::HashMap<String, String>,
+    provider: &str,
+) -> bool {
+    let wanted = format!("provider.{provider}");
+    ["username", "account", "name"]
+        .iter()
+        .any(|field| attributes.get(*field).is_some_and(|v| *v == wanted))
+}
+
+#[cfg(target_os = "linux")]
+fn legacy_key(provider: &str) -> Option<String> {
+    use dbus_secret_service::{EncryptionType, SecretService};
+    let service = SecretService::connect_with_max_prompt_timeout(EncryptionType::Dh, 5).ok()?;
+    let found = service
+        .search_items(std::collections::HashMap::from([(
+            "service",
+            LEGACY_SERVICE,
+        )]))
+        .ok()?;
+    for item in found.unlocked.into_iter().chain(found.locked) {
+        let Ok(attributes) = item.get_attributes() else {
+            continue;
+        };
+        if !is_legacy_account(&attributes, provider) {
+            continue;
+        }
+        if item.unlock().is_err() {
+            continue;
+        }
+        let secret = String::from_utf8(item.get_secret().ok()?).ok()?;
+        let secret = secret.trim().to_owned();
+        return (!secret.is_empty()).then_some(secret);
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+fn legacy_key(provider: &str) -> Option<String> {
+    keyring::Entry::new(LEGACY_SERVICE, &format!("provider.{provider}"))
+        .ok()?
+        .get_password()
+        .ok()
+        .filter(|k| !k.is_empty())
 }
 
 /// The key of a provider and where it came from: `HIVECODE_API_KEY`, the provider's own `key_env`

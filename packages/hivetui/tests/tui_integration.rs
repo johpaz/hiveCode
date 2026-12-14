@@ -4,13 +4,12 @@
 ///   BunMessage → AppState::apply_message → widget render → Canvas cell inspection
 ///
 /// No mocking. Every test runs in parallel (`cargo test --test tui_integration`).
-
 use hivetui::{
     ipc::BunMessage,
     renderer,
-    state::{AppState, ModalState, Role, HistoryEntry, ReplMode, SettingsHubState, TabId},
+    state::{AppState, HistoryEntry, ModalState, ReplMode, Role, SettingsHubState, TabId},
     term::{Canvas, Rect},
-    widgets::{history, code_layout, plan_layout, review_layout},
+    widgets::{code_layout, history, plan_layout, review_layout},
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -32,8 +31,10 @@ fn row_text(canvas: &Canvas, x: u16, y: u16, len: u16) -> String {
 fn canvas_contains<F: Fn(char) -> bool>(canvas: &Canvas, f: F) -> bool {
     for y in 0..canvas.h {
         for x in 0..canvas.w {
-            if let Some(c) = canvas.cell_at(x, y) {
-                if f(c.ch) { return true; }
+            if let Some(c) = canvas.cell_at(x, y)
+                && f(c.ch)
+            {
+                return true;
             }
         }
     }
@@ -75,7 +76,10 @@ fn focus_shows_user_question_while_running_plan_mode() {
         agent: None,
         timestamp: None,
     });
-    state.apply_message(BunMessage::Status { running: true, msg: "pensando…".into() });
+    state.apply_message(BunMessage::Status {
+        running: true,
+        msg: "pensando…".into(),
+    });
 
     // Bee empieza a razonar — aún sin workers
     state.apply_message(BunMessage::ThoughtChunk {
@@ -108,7 +112,8 @@ fn focus_shows_user_question_while_running_plan_mode() {
 fn focus_shows_workers_while_running_auto_mode() {
     let mut state = base_state();
     // Activar workers en estado Running
-    state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+    state.apply_message(BunMessage::WorkerUpdate {
+        parent_id: None,
         task_id: Some("task-1".into()),
         worker: "backend".into(),
         phase: "escribiendo src/auth/jwt.ts".into(),
@@ -123,7 +128,8 @@ fn focus_shows_workers_while_running_auto_mode() {
         iteration_total: None,
         transversal: None,
     });
-    state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+    state.apply_message(BunMessage::WorkerUpdate {
+        parent_id: None,
         task_id: None,
         worker: "frontend".into(),
         phase: "escribiendo src/components/Login.tsx".into(),
@@ -144,7 +150,10 @@ fn focus_shows_workers_while_running_auto_mode() {
         agent: None,
         timestamp: None,
     });
-    state.apply_message(BunMessage::Status { running: true, msg: "workers activos".into() });
+    state.apply_message(BunMessage::Status {
+        running: true,
+        msg: "workers activos".into(),
+    });
 
     let mut canvas = make_canvas(120, 20);
     let area = Rect::new(0, 0, 120, 20);
@@ -211,8 +220,11 @@ fn routing_plan_mode_waits_for_structured_plan() {
         new_token_count: None,
     });
     assert_eq!(state.session.mode, ReplMode::Plan);
-    assert_eq!(state.active_tab, TabId::Mesa,
-        "Cambiar a modo plan debe mantener Focus mientras el plan se genera");
+    assert_eq!(
+        state.active_tab,
+        TabId::Mesa,
+        "Cambiar a modo plan debe mantener Focus mientras el plan se genera"
+    );
 }
 
 // ── 5. Auto-routing: APPROVAL espera veredicto antes de abrir Review ─────────
@@ -227,8 +239,11 @@ fn routing_approval_mode_waits_for_reviewer_verdict() {
         new_token_count: None,
     });
     assert_eq!(state.session.mode, ReplMode::Approval);
-    assert_eq!(state.active_tab, TabId::Mesa,
-        "Cambiar a modo approval no debe abrir Review sin veredicto");
+    assert_eq!(
+        state.active_tab,
+        TabId::Mesa,
+        "Cambiar a modo approval no debe abrir Review sin veredicto"
+    );
 
     state.apply_message(BunMessage::ReviewVerdictUpdate {
         reviewer: Some("reviewer".into()),
@@ -266,15 +281,24 @@ fn routing_auto_mode_code_then_focus() {
         iteration_total: None,
         transversal: None,
     });
-    assert_eq!(state.active_tab, TabId::Code,
-        "AUTO mode + worker running debe navegar a Code tab");
+    assert_eq!(
+        state.active_tab,
+        TabId::Code,
+        "AUTO mode + worker running debe navegar a Code tab"
+    );
 
     // Tarea terminada → debe volver a Focus
     state.apply_message(BunMessage::AssistantDone);
     assert!(!state.running, "running debe ser false tras AssistantDone");
-    assert!(!state.tab_locked, "sin override manual el routing sigue automático");
-    assert_eq!(state.active_tab, TabId::Mesa,
-        "AssistantDone en AUTO mode debe volver a Focus tab");
+    assert!(
+        !state.tab_locked,
+        "sin override manual el routing sigue automático"
+    );
+    assert_eq!(
+        state.active_tab,
+        TabId::Mesa,
+        "AssistantDone en AUTO mode debe volver a Focus tab"
+    );
 }
 
 // ── 7. Manual tab lock: usuario elige tab → se mantiene hasta /auto ──────────
@@ -302,8 +326,11 @@ fn manual_tab_lock_overrides_auto_routing() {
         iteration_total: None,
         transversal: None,
     });
-    assert_eq!(state.active_tab, TabId::Review,
-        "tab_locked=true debe impedir el auto-routing");
+    assert_eq!(
+        state.active_tab,
+        TabId::Review,
+        "tab_locked=true debe impedir el auto-routing"
+    );
 
     // AssistantDone no libera el lock; sólo /auto lo hace.
     state.apply_message(BunMessage::AssistantDone);
@@ -330,9 +357,15 @@ fn welcome_screen_does_not_render_input_widget() {
     // — la pantalla de bienvenida debe cubrirla completamente.
     let input_y = 30 - 4 - 1 - 1; // h - input(4) - status(1) - 0-indexed
     let has_bee = (0..120u16).any(|x| {
-        canvas.cell_at(x, input_y).map(|c| c.ch == '🐝').unwrap_or(false)
+        canvas
+            .cell_at(x, input_y)
+            .map(|c| c.ch == '🐝')
+            .unwrap_or(false)
     });
-    assert!(!has_bee, "Welcome screen debe cubrir el input widget — la bee no debe ser visible");
+    assert!(
+        !has_bee,
+        "Welcome screen debe cubrir el input widget — la bee no debe ser visible"
+    );
 }
 
 #[test]
@@ -397,16 +430,18 @@ fn renderer_keeps_reference_chrome_on_every_screen() {
         let frame = canvas.to_text_rows().join("\n");
         // Las cinco pestañas visibles en todas las vistas: el tabbar es chrome
         // compartido y no puede desaparecer en una de ellas.
-        for label in ["ENJAMBRE", "PLAN", "MESA", "CÓDIGO", "REVISIÓN"] {
+        for label in ["CHAT", "PLAN", "CÓDIGO", "REVISIÓN", "AGENTES"] {
             assert!(frame.contains(label), "falta {label} en {tab:?}");
         }
         assert!(!frame.contains("TALLER"));
         assert!(frame.contains("CHECKPOINTS"));
-        assert!(state
-            .hit_map
-            .regions()
-            .iter()
-            .any(|region| region.id.starts_with("tab:")));
+        assert!(
+            state
+                .hit_map
+                .regions()
+                .iter()
+                .any(|region| region.id.starts_with("tab:"))
+        );
     }
 }
 
@@ -426,16 +461,20 @@ fn settings_hub_state(
     s.apply_message(BunMessage::SettingsData {
         providers: providers
             .into_iter()
-            .map(|(id, has_key, browser_login)| hivetui::ipc::IpcSettingsProvider {
-                id: id.to_string(),
-                name: id.to_string(),
-                model: format!("{id}/default"),
-                is_active: id == active,
-                has_key,
-                browser_login,
-                models: vec![format!("{id}/default")],
-                model_names: Default::default(),
-            })
+            .map(
+                |(id, has_key, browser_login)| hivetui::ipc::IpcSettingsProvider {
+                    id: id.to_string(),
+                    name: id.to_string(),
+                    model: format!("{id}/default"),
+                    is_active: id == active,
+                    has_key,
+                    browser_login,
+                    models: vec![format!("{id}/default")],
+                    model_names: Default::default(),
+                    loading_model: String::new(),
+                    loading_text: String::new(),
+                },
+            )
             .collect(),
         agents: vec![],
         mcp: vec![],
@@ -452,7 +491,11 @@ fn el_hub_de_settings_distingue_quien_tiene_clave() {
     // Con `has_key` siempre en `true` (el bug anterior) las tres filas
     // mostraban ✓ y no había forma de saber a quién faltaba la clave.
     let mut state = settings_hub_state(
-        vec![("anthropic", true, false), ("openai", false, false), ("hivecode-free", false, true)],
+        vec![
+            ("anthropic", true, false),
+            ("openai", false, false),
+            ("hivecode-free", false, true),
+        ],
         "anthropic",
     );
 
@@ -460,7 +503,10 @@ fn el_hub_de_settings_distingue_quien_tiene_clave() {
     renderer::render(&mut canvas, &mut state);
     let frame = canvas.to_text_rows().join("\n");
 
-    assert!(frame.contains("anthropic"), "deben listarse los providers: {frame}");
+    assert!(
+        frame.contains("anthropic"),
+        "deben listarse los providers: {frame}"
+    );
     assert!(frame.contains("openai"));
     assert!(frame.contains("hivecode-free"));
     // El glifo de "falta clave" tiene que aparecer en algún sitio.
@@ -468,8 +514,14 @@ fn el_hub_de_settings_distingue_quien_tiene_clave() {
         frame.contains('?'),
         "un provider sin clave debe marcarse con `?`, no con ✓: {frame}"
     );
-    assert!(frame.contains('~'), "el login de navegador debe tener su propio glifo: {frame}");
-    assert!(frame.contains('✓'), "el provider con clave debe marcarse: {frame}");
+    assert!(
+        frame.contains('~'),
+        "el login de navegador debe tener su propio glifo: {frame}"
+    );
+    assert!(
+        frame.contains('✓'),
+        "el provider con clave debe marcarse: {frame}"
+    );
 }
 
 #[test]
@@ -502,8 +554,8 @@ fn el_hub_de_settings_avisa_que_pide_la_clave() {
 
 #[test]
 fn el_modal_de_api_key_enmascara_lo_escrito() {
-    use hivetui::state::{ModalAction, ModalFieldKind};
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use hivetui::state::{ModalAction, ModalFieldKind};
 
     let mut state = settings_hub_state(vec![("openai", false, false)], "anthropic");
     let mut canvas = make_canvas(140, 40);
@@ -527,7 +579,9 @@ fn el_modal_de_api_key_enmascara_lo_escrito() {
     assert_eq!(modal.fields[0].kind, ModalFieldKind::Secret);
     assert_eq!(
         modal.action,
-        Some(ModalAction::ProviderActivate { provider_id: "openai".into() })
+        Some(ModalAction::ProviderActivate {
+            provider_id: "openai".into()
+        })
     );
 
     // Escribiendo la clave, el lienzo solo debe mostrar viñetas.
@@ -550,7 +604,10 @@ fn el_modal_de_api_key_enmascara_lo_escrito() {
         !frame.contains("sk-secreto"),
         "la API key no puede aparecer en claro en el lienzo: {frame}"
     );
-    assert!(frame.contains('•'), "la clave debe salir enmascarada: {frame}");
+    assert!(
+        frame.contains('•'),
+        "la clave debe salir enmascarada: {frame}"
+    );
 }
 
 #[test]
@@ -561,25 +618,31 @@ fn renderer_registers_split_handle_hit_regions() {
     let mut canvas = make_canvas(120, 30);
     renderer::render(&mut canvas, &mut state);
 
-    assert!(state
-        .hit_map
-        .regions()
-        .iter()
-        .any(|region| region.id == "split:code:main"));
+    assert!(
+        state
+            .hit_map
+            .regions()
+            .iter()
+            .any(|region| region.id == "split:code:main")
+    );
 
     state.active_tab = TabId::Review;
     renderer::render(&mut canvas, &mut state);
 
-    assert!(state
-        .hit_map
-        .regions()
-        .iter()
-        .any(|region| region.id == "split:review:main"));
-    assert!(state
-        .hit_map
-        .regions()
-        .iter()
-        .any(|region| region.id == "split:review:right"));
+    assert!(
+        state
+            .hit_map
+            .regions()
+            .iter()
+            .any(|region| region.id == "split:review:main")
+    );
+    assert!(
+        state
+            .hit_map
+            .regions()
+            .iter()
+            .any(|region| region.id == "split:review:right")
+    );
 }
 
 #[test]
@@ -589,11 +652,13 @@ fn renderer_registers_reference_chrome_resize_regions() {
     let mut canvas = make_canvas(120, 30);
     renderer::render(&mut canvas, &mut state);
 
-    assert!(state
-        .hit_map
-        .regions()
-        .iter()
-        .any(|region| region.id.starts_with("chrome:")));
+    assert!(
+        state
+            .hit_map
+            .regions()
+            .iter()
+            .any(|region| region.id.starts_with("chrome:"))
+    );
 }
 
 // ── 9. Code layout: split dinámico con 3+ workers activos ────────────────────
@@ -603,11 +668,12 @@ fn code_layout_renders_focused_worker_detail() {
     let mut state = base_state();
     // Activar 3 workers simultáneos (Bee puede llamar hasta 6 en paralelo)
     for (name, phase) in [
-        ("backend",  "escribiendo jwt.ts"),
+        ("backend", "escribiendo jwt.ts"),
         ("frontend", "escribiendo Login.tsx"),
         ("security", "auditando middleware"),
     ] {
-        state.apply_message(BunMessage::WorkerUpdate { parent_id: None,
+        state.apply_message(BunMessage::WorkerUpdate {
+            parent_id: None,
             task_id: None,
             worker: name.into(),
             phase: phase.into(),
@@ -629,9 +695,18 @@ fn code_layout_renders_focused_worker_detail() {
     code_layout::render(&mut canvas, area, &state);
     let frame = canvas.to_text_rows().join("\n");
 
-    assert!(frame.contains("@TOPO"), "Code layout debe mostrar worker enfocado");
-    assert!(frame.contains("THOUGHT STREAM"), "Code layout debe reservar thought stream");
-    assert!(frame.contains("BLACKBOARD RELEVANTE"), "Code layout debe reservar blackboard relevante");
+    assert!(
+        frame.contains("@TOPO"),
+        "Code layout debe mostrar worker enfocado"
+    );
+    assert!(
+        frame.contains("THOUGHT STREAM"),
+        "Code layout debe reservar thought stream"
+    );
+    assert!(
+        frame.contains("BLACKBOARD RELEVANTE"),
+        "Code layout debe reservar blackboard relevante"
+    );
 }
 
 // ── 10. Plan layout: panel derecho muestra ADRs en modo PLAN ─────────────────
@@ -666,7 +741,10 @@ fn plan_layout_shows_adrs_in_plan_mode() {
     let frame = canvas.to_text_rows().join("\n");
     assert!(frame.contains("PRD / TAREA"));
     assert!(frame.contains("PLAN PARA APROBACIÓN"));
-    assert!(frame.contains("Usar JWT para sesiones"), "Plan layout debe mostrar el título del ADR en contexto");
+    assert!(
+        frame.contains("Usar JWT para sesiones"),
+        "Plan layout debe mostrar el título del ADR en contexto"
+    );
 }
 
 // ── 11. Review layout: approval strip más prominente en modo APPROVAL ─────────
@@ -697,9 +775,9 @@ fn review_layout_shows_approval_hints() {
 
     // El strip de aprobación debe mostrar 'a' de /approve y 'r' de /reject
     let found_approve = (0..20u16).any(|y| row_text(&canvas, 0, y, 120).contains('a'));
-    let found_reject  = (0..20u16).any(|y| row_text(&canvas, 0, y, 120).contains('r'));
+    let found_reject = (0..20u16).any(|y| row_text(&canvas, 0, y, 120).contains('r'));
     assert!(found_approve, "Review layout debe mostrar hint de /approve");
-    assert!(found_reject,  "Review layout debe mostrar hint de /reject");
+    assert!(found_reject, "Review layout debe mostrar hint de /reject");
 }
 
 // ── 12. Historial compacto: turns anteriores en 1 sola línea ─────────────────
@@ -708,12 +786,37 @@ fn review_layout_shows_approval_hints() {
 fn history_compact_renders_one_line_per_old_turn() {
     let mut state = base_state();
     // Dos turns completos (User+Assistant) ya finalizados
-    state.history.entries.push(HistoryEntry { role: Role::User,      content: "turno uno".into(), agent: None, timestamp: None });
-    state.history.entries.push(HistoryEntry { role: Role::Assistant, content: "respuesta uno completa".into(), agent: None, timestamp: None });
-    state.history.entries.push(HistoryEntry { role: Role::User,      content: "turno dos".into(), agent: None, timestamp: None });
-    state.history.entries.push(HistoryEntry { role: Role::Assistant, content: "respuesta dos completa y más larga".into(), agent: None, timestamp: None });
+    state.history.entries.push(HistoryEntry {
+        role: Role::User,
+        content: "turno uno".into(),
+        agent: None,
+        timestamp: None,
+    });
+    state.history.entries.push(HistoryEntry {
+        role: Role::Assistant,
+        content: "respuesta uno completa".into(),
+        agent: None,
+        timestamp: None,
+    });
+    state.history.entries.push(HistoryEntry {
+        role: Role::User,
+        content: "turno dos".into(),
+        agent: None,
+        timestamp: None,
+    });
+    state.history.entries.push(HistoryEntry {
+        role: Role::Assistant,
+        content: "respuesta dos completa y más larga".into(),
+        agent: None,
+        timestamp: None,
+    });
     // El último turn activo
-    state.history.entries.push(HistoryEntry { role: Role::User,      content: "turno tres activo".into(), agent: None, timestamp: None });
+    state.history.entries.push(HistoryEntry {
+        role: Role::User,
+        content: "turno tres activo".into(),
+        agent: None,
+        timestamp: None,
+    });
     state.running = false;
 
     let mut canvas = make_canvas(100, 20);
@@ -721,7 +824,10 @@ fn history_compact_renders_one_line_per_old_turn() {
     history::render(&mut canvas, area, &state);
 
     // El turn activo debe tener el marcador ▸ en algún punto del canvas
-    assert!(canvas_contains(&canvas, |c| c == '▸'), "El turn activo debe tener el marcador ▸");
+    assert!(
+        canvas_contains(&canvas, |c| c == '▸'),
+        "El turn activo debe tener el marcador ▸"
+    );
     // El turn activo NO debe mostrar el contenido duplicado — muestra "esperando respuesta…"
     let has_waiting_text = (0..20u16).any(|y| {
         let row: String = (0..100u16)
@@ -765,7 +871,10 @@ fn full_sequence_init_task_streaming_response() {
     });
 
     // 3. Bun responde con Status running
-    state.apply_message(BunMessage::Status { running: true, msg: "procesando…".into() });
+    state.apply_message(BunMessage::Status {
+        running: true,
+        msg: "procesando…".into(),
+    });
     assert!(state.running);
 
     // 4. Bee emite pensamiento
@@ -809,8 +918,16 @@ fn full_sequence_init_task_streaming_response() {
     assert_eq!(state.filemap.entries.len(), 1);
 
     // 7. Respuesta streaming (AssistantChunk × N)
-    state.apply_message(BunMessage::AssistantChunk { text: "He creado ".into(), agent: None, timestamp: None });
-    state.apply_message(BunMessage::AssistantChunk { text: "los tests JWT.".into(), agent: None, timestamp: None });
+    state.apply_message(BunMessage::AssistantChunk {
+        text: "He creado ".into(),
+        agent: None,
+        timestamp: None,
+    });
+    state.apply_message(BunMessage::AssistantChunk {
+        text: "los tests JWT.".into(),
+        agent: None,
+        timestamp: None,
+    });
     let last = state.history.entries.last().unwrap();
     assert_eq!(last.role, Role::Assistant);
     assert!(last.content.contains("He creado los tests JWT."));
@@ -830,8 +947,18 @@ fn full_sequence_init_task_streaming_response() {
 fn state_with_workers(running: usize, waiting: usize) -> AppState {
     let mut state = base_state();
     let names = [
-        "backend", "frontend", "mobile", "data", "security", "qa",
-        "devops", "architecture", "product", "reviewer", "forensic", "librarian",
+        "backend",
+        "frontend",
+        "mobile",
+        "data",
+        "security",
+        "qa",
+        "devops",
+        "architecture",
+        "product",
+        "reviewer",
+        "forensic",
+        "librarian",
     ];
     for (idx, name) in names.iter().take(running + waiting).enumerate() {
         state.apply_message(BunMessage::WorkerUpdate {
@@ -839,7 +966,11 @@ fn state_with_workers(running: usize, waiting: usize) -> AppState {
             task_id: None,
             worker: (*name).into(),
             phase: "impl".into(),
-            status: if idx < running { "running".into() } else { "waiting".into() },
+            status: if idx < running {
+                "running".into()
+            } else {
+                "waiting".into()
+            },
             display_name: None,
             activity: Some(format!("trabajo de {name}")),
             token_count: Some(1000),
@@ -864,14 +995,19 @@ fn office_keeps_readable_seats_and_paginates_idle_agents() {
     let frame = canvas.to_text_rows().join("\n");
 
     assert!(
-        frame.contains("COLMENA VIVA") && frame.contains("instancias") && frame.contains("PgUp/PgDn"),
+        frame.contains("COLMENA VIVA")
+            && frame.contains("instancias")
+            && frame.contains("PgUp/PgDn"),
         "falta la oficina con navegación de puestos:\n{frame}"
     );
 
     assert!(frame.contains("@BACKEND"), "debe dibujar celdas de agentes");
     state.dashboard.office.selected = Some("backend".into());
     renderer::render(&mut canvas, &mut state);
-    assert!(canvas.to_text_rows().join("\n").contains("iter"), "el inspector debe conservar las métricas");
+    assert!(
+        canvas.to_text_rows().join("\n").contains("iter"),
+        "el inspector debe conservar las métricas"
+    );
 }
 
 #[test]
@@ -902,7 +1038,10 @@ fn terminal_below_the_minimum_gets_an_explicit_message() {
     let frame = canvas.to_text_rows().join("\n");
 
     assert!(frame.contains("demasiado pequeña"), "frame:\n{frame}");
-    assert!(frame.contains("80x24"), "debe decir el tamaño actual:\n{frame}");
+    assert!(
+        frame.contains("80x24"),
+        "debe decir el tamaño actual:\n{frame}"
+    );
     assert!(frame.contains("100x24"), "debe decir el mínimo:\n{frame}");
 }
 
@@ -915,35 +1054,64 @@ fn office_renders_small_terminals_and_click_selects_without_leaving() {
         renderer::render(&mut canvas, &mut state);
         let frame = canvas.to_text_rows().join("\n");
         assert!(!frame.contains("demasiado pequeña"), "{frame}");
-        let region = state.hit_map.regions().iter().find(|r| r.id.starts_with("office:select:")).expect("puesto seleccionable").clone();
-        hivetui::controller::handle_mouse_event(&mut state, crossterm::event::MouseEvent {
-            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-            column: region.rect.x, row: region.rect.y, modifiers: crossterm::event::KeyModifiers::NONE,
-        });
+        let region = state
+            .hit_map
+            .regions()
+            .iter()
+            .find(|r| r.id.starts_with("office:select:"))
+            .expect("puesto seleccionable")
+            .clone();
+        hivetui::controller::handle_mouse_event(
+            &mut state,
+            crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+                column: region.rect.x,
+                row: region.rect.y,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            },
+        );
         assert_eq!(state.active_tab, TabId::Swarm);
         assert!(state.dashboard.office.selected.is_some());
         renderer::render(&mut canvas, &mut state);
-        assert!(canvas.to_text_rows().join("\n").contains("Tarea:"), "inspector debe aparecer");
+        assert!(
+            canvas.to_text_rows().join("\n").contains("Tarea:"),
+            "inspector debe aparecer"
+        );
     }
 }
 
-
 #[test]
 fn agent_model_editor_keeps_selection_and_returns_to_settings() {
-    use hivetui::ipc::{IpcModalField, TuiMessage};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use hivetui::ipc::{IpcModalField, TuiMessage};
     let mut state = settings_hub_state(vec![("gemini", true, false)], "gemini");
     state.apply_message(BunMessage::ShowConfigModal {
-        command: "agent-config:builder".into(), title: "Configurar Builder".into(),
-        fields: vec![IpcModalField {key: "model_choice".into(), label: "Modelo".into(),
-            placeholder: None, required: Some(true), secret: None, field_type: Some("select".into()),
-            options: Some((0..16).map(|i| format!("gemini/model-{i}")).collect()), default_value: Some("gemini/model-12".into())}],
+        command: "agent-config:builder".into(),
+        title: "Configurar Builder".into(),
+        fields: vec![IpcModalField {
+            key: "model_choice".into(),
+            label: "Modelo".into(),
+            placeholder: None,
+            required: Some(true),
+            secret: None,
+            field_type: Some("select".into()),
+            options: Some((0..16).map(|i| format!("gemini/model-{i}")).collect()),
+            default_value: Some("gemini/model-12".into()),
+        }],
     });
-    let ModalState::Config(modal) = &state.modal else { panic!("editor expected") };
+    let ModalState::Config(modal) = &state.modal else {
+        panic!("editor expected")
+    };
     assert_eq!(modal.values[0], "gemini/model-12");
     assert!(modal.cursors[0] <= 12 && modal.cursors[0] + 6 > 12);
-    hivetui::controller::handle_key_event(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-    hivetui::controller::handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    hivetui::controller::handle_key_event(
+        &mut state,
+        KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+    );
+    hivetui::controller::handle_key_event(
+        &mut state,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
     assert!(matches!(state.modal, ModalState::Settings(_)));
     assert!(state.pending_ipc.iter().any(|message| matches!(message, TuiMessage::ModalSubmit {values, ..} if values.get("model_choice").map(String::as_str) == Some("gemini/model-13"))));
 }
@@ -953,14 +1121,33 @@ fn agent_model_editor_shows_focused_field_in_short_terminal() {
     use hivetui::ipc::IpcModalField;
     let mut state = base_state();
     state.apply_message(BunMessage::ShowConfigModal {
-        command: "agent-config:scout".into(), title: "Configurar Scout".into(),
-        fields: (0..10).map(|i| IpcModalField {key: format!("field-{i}"), label: format!("VISIBLE_FIELD_{i}"),
-            placeholder: None, required: None, secret: None, field_type: Some("text".into()),
-            options: None, default_value: Some(format!("VALUE_{i}"))}).collect(),
+        command: "agent-config:scout".into(),
+        title: "Configurar Scout".into(),
+        fields: (0..10)
+            .map(|i| IpcModalField {
+                key: format!("field-{i}"),
+                label: format!("VISIBLE_FIELD_{i}"),
+                placeholder: None,
+                required: None,
+                secret: None,
+                field_type: Some("text".into()),
+                options: None,
+                default_value: Some(format!("VALUE_{i}")),
+            })
+            .collect(),
     });
     state.modal_focused = 9;
     let mut canvas = make_canvas(80, 24);
-    hivetui::widgets::config_modal::render(&mut canvas, Rect {x: 0, y: 0, w: 80, h: 24}, &state);
+    hivetui::widgets::config_modal::render(
+        &mut canvas,
+        Rect {
+            x: 0,
+            y: 0,
+            w: 80,
+            h: 24,
+        },
+        &state,
+    );
     assert!((0..24).any(|y| row_text(&canvas, 0, y, 80).contains("VISIBLE_FIELD_9")));
     assert!((0..24).any(|y| row_text(&canvas, 0, y, 80).contains("VALUE_9")));
 }
@@ -970,53 +1157,113 @@ fn model_picker_displays_provider_name_and_submits_api_id() {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use hivetui::ipc::TuiMessage;
     let mut state = settings_hub_state(vec![("deepseek", true, false)], "deepseek");
-    let ModalState::Settings(hub) = &mut state.modal else { panic!("settings expected") };
+    let ModalState::Settings(hub) = &mut state.modal else {
+        panic!("settings expected")
+    };
     hub.active_tab = hivetui::state::SettingsTab::Models;
     let provider = &mut hub.providers[0];
     provider.model = "deepseek-flash".into();
     provider.models = vec!["deepseek-flash".into(), "deepseek-v4-pro".into()];
-    provider.model_names.insert("deepseek-flash".into(), "DeepSeek-V4.1-Flash".into());
+    provider
+        .model_names
+        .insert("deepseek-flash".into(), "DeepSeek-V4.1-Flash".into());
     let mut canvas = make_canvas(140, 40);
     renderer::render(&mut canvas, &mut state);
     let frame = canvas.to_text_rows().join("\n");
     assert!(frame.contains("DeepSeek-V4.1-Flash"));
     assert!(frame.contains("deepseek-flash"));
-    assert!(frame.contains("deepseek-v4-pro"), "missing names fall back to the API id");
+    assert!(
+        frame.contains("deepseek-v4-pro"),
+        "missing names fall back to the API id"
+    );
     assert!(frame.contains("ID API"));
-    assert!(frame.contains("Actualizar modelos"), "el catálogo se puede refrescar desde esta pestaña");
-    hivetui::controller::handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(
+        frame.contains("Actualizar modelos"),
+        "el catálogo se puede refrescar desde esta pestaña"
+    );
+    hivetui::controller::handle_key_event(
+        &mut state,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
     assert!(state.pending_ipc.iter().any(|message| matches!(message, TuiMessage::Submit {input} if input == "/modelo set deepseek deepseek-flash")));
 }
 
 #[test]
 fn factory_office_shows_six_profiles_without_duplicate_or_generic_seats() {
     let mut state = AppState::default();
-    let profiles = [("bee", "Abeja Reina"), ("planner", "Cóndor"), ("scout", "Halcón"), ("builder", "Cangrejo"), ("verifier", "Puma"), ("spider", "Araña")];
+    let profiles = [
+        ("bee", "Abeja Reina"),
+        ("planner", "Cóndor"),
+        ("scout", "Halcón"),
+        ("builder", "Cangrejo"),
+        ("verifier", "Puma"),
+        ("spider", "Araña"),
+    ];
     state.apply_message(BunMessage::Init {
-        session_id: "office-factory".into(), workers: profiles.iter().map(|(id, _)| id.to_string()).collect(),
-        mode: Some("plan".into()), provider: None, model: None, project_name: None, project_path: None,
-        version: None, task_count: None, token_count: None,
+        session_id: "office-factory".into(),
+        workers: profiles.iter().map(|(id, _)| id.to_string()).collect(),
+        mode: Some("plan".into()),
+        provider: None,
+        model: None,
+        project_name: None,
+        project_path: None,
+        version: None,
+        task_count: None,
+        token_count: None,
     });
     state.apply_message(BunMessage::RosterSnapshot {
-        agentes: profiles.iter().map(|(id, alias)| hivetui::ipc::IpcRosterAgent {
-            id: id.to_string(), rol: id.to_string(), alias: alias.to_string(), funcion: "Perfil de fábrica".into(),
-            nivel: 1, tools: vec![], mcp: vec![],
-        }).collect(), mcp_servers: vec![],
+        agentes: profiles
+            .iter()
+            .map(|(id, alias)| hivetui::ipc::IpcRosterAgent {
+                id: id.to_string(),
+                rol: id.to_string(),
+                alias: alias.to_string(),
+                funcion: "Perfil de fábrica".into(),
+                nivel: 1,
+                tools: vec![],
+                mcp: vec![],
+            })
+            .collect(),
+        mcp_servers: vec![],
     });
     state.apply_message(BunMessage::ActivityUpdate {
-        task_id: None, coordinator: "".into(), phase: "".into(), status: "idle".into(),
-        display_name: None, activity: None, token_count: None, level: None, current_action: None, current_file: None,
-        iteration_current: None, iteration_total: None, transversal: None,
+        task_id: None,
+        coordinator: "".into(),
+        phase: "".into(),
+        status: "idle".into(),
+        display_name: None,
+        activity: None,
+        token_count: None,
+        level: None,
+        current_action: None,
+        current_file: None,
+        iteration_current: None,
+        iteration_total: None,
+        transversal: None,
     });
-    assert_eq!(state.workers.workers.len(), 6, "idle clears activity without creating an empty agent");
+    assert_eq!(
+        state.workers.workers.len(),
+        6,
+        "idle clears activity without creating an empty agent"
+    );
     state.active_tab = hivetui::state::TabId::Swarm;
     let mut canvas = make_canvas(150, 35);
     renderer::render(&mut canvas, &mut state);
     let frame = canvas.to_text_rows().join("\n");
-    for name in ["@BEE", "@PLANNER", "@SCOUT", "@BUILDER", "@VERIFIER", "@SPIDER"] {
+    for name in [
+        "@BEE",
+        "@PLANNER",
+        "@SCOUT",
+        "@BUILDER",
+        "@VERIFIER",
+        "@SPIDER",
+    ] {
         assert!(frame.contains(name), "missing {name}: {frame}");
     }
-    assert!(frame.contains("6/6 instancias"), "all six seats must fit: {frame}");
+    assert!(
+        frame.contains("6/6 instancias"),
+        "all six seats must fit: {frame}"
+    );
     assert!(!frame.contains("@AGENT"));
     assert!(!frame.contains("@0"));
 }
@@ -1036,11 +1283,16 @@ fn settings_opened_from_the_welcome_screen_is_drawn() {
     let mut text = String::new();
     for y in 0..canvas.h {
         for x in 0..canvas.w {
-            if let Some(c) = canvas.cell_at(x, y) { text.push(c.ch); }
+            if let Some(c) = canvas.cell_at(x, y) {
+                text.push(c.ch);
+            }
         }
         text.push('\n');
     }
-    assert!(text.contains("Providers"), "el hub debe verse sobre la bienvenida");
+    assert!(
+        text.contains("Providers"),
+        "el hub debe verse sobre la bienvenida"
+    );
 }
 
 #[test]

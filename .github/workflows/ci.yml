@@ -1,8 +1,7 @@
 name: CI
 
-# hivecode depende del SDK por ruta relativa (`../hiveRust/hiveSDK-Rust`): se descargan los dos
-# repositorios con esa misma disposición. Si el SDK es privado, hace falta el secreto SDK_TOKEN
-# (un token con permiso de lectura sobre johpaz/hiveSDK-Rust).
+# El SDK (hive-agent-core) se descarga como dependencia de Cargo desde su release publicado
+# (etiqueta fijada en Cargo.toml): no hace falta un segundo checkout ni ningún token.
 on:
   push:
     branches: [main, master]
@@ -21,13 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: hiveCode
-      - uses: actions/checkout@v4
-        with:
-          repository: johpaz/hiveSDK-Rust
-          path: hiveRust/hiveSDK-Rust
-          token: ${{ secrets.SDK_TOKEN || github.token }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.0"
@@ -35,23 +27,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            hiveCode
-            hiveCode/packages/hivetui
+            .
+            packages/hivetui
+      # El SDK enlaza libdbus (llavero del sistema en Linux): sin sus cabeceras `libdbus-sys` no compila.
+      - name: libdbus (llavero del sistema)
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - name: git para las pruebas (worktrees)
         run: git config --global user.email ci@example.com && git config --global user.name ci
       - name: Formato
-        working-directory: hiveCode
         run: cargo fmt --check
       - name: Clippy
-        working-directory: hiveCode
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # La TUI se compila antes: una prueba del CLI la ejecuta si existe.
       - name: TUI (debug)
-        working-directory: hiveCode
         run: cargo build --locked --manifest-path packages/hivetui/Cargo.toml
       - name: Pruebas del workspace
-        working-directory: hiveCode
         run: cargo test --workspace --locked
       - name: Pruebas de la TUI
-        working-directory: hiveCode
         run: cargo test --locked --manifest-path packages/hivetui/Cargo.toml

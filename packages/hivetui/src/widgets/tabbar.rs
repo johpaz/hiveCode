@@ -1,8 +1,8 @@
 use crate::{
     state::{AppState, TabId},
     term::{
-        Canvas, Rect, Style, AMBER_BRIGHT, AMBER_DIM, AMBER_SUBTLE, BG_PANEL, DIM, GREEN, RED,
-        SECONDARY, WHITE, YELLOW,
+        AMBER_BRIGHT, AMBER_DIM, AMBER_SUBTLE, BG_PANEL, Canvas, DIM, GREEN, RED, Rect, SECONDARY,
+        Style, WHITE, YELLOW,
     },
     ui::text::{cell_width, ellipsize_cells},
     widgets::components::pulse_color,
@@ -11,10 +11,9 @@ use crate::{
 /// Las vistas del tabbar. El orden **es** el de los atajos 1-5: `TabId::num()`
 /// deriva de `ALL_TABS`, así que esta lista y la numeración no pueden divergir.
 const TABS: &[(TabId, &str)] = &[
-    (TabId::Swarm,  "ENJAMBRE"),
-    (TabId::Plan,   "PLAN"),
-    (TabId::Mesa,   "MESA"),
-    (TabId::Code,   "CÓDIGO"),
+    (TabId::Mesa, "CHAT"),
+    (TabId::Plan, "PLAN"),
+    (TabId::Code, "CÓDIGO"),
     (TabId::Review, "REVISIÓN"),
 ];
 
@@ -33,7 +32,11 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         let slot_w = tab_slot_width(label, badge.as_deref());
 
         if is_active {
-            canvas.fill_rect(Rect::new(x, y, slot_w, 1), ' ', Style::new().bg(AMBER_SUBTLE));
+            canvas.fill_rect(
+                Rect::new(x, y, slot_w, 1),
+                ' ',
+                Style::new().bg(AMBER_SUBTLE),
+            );
         }
 
         let bg = if is_active { AMBER_SUBTLE } else { BG_PANEL };
@@ -43,7 +46,10 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         let hex_style = if is_active {
             Style::new().fg(AMBER_BRIGHT).bg(bg)
         } else if is_suggested {
-            Style::new().fg(pulse_color(AMBER_BRIGHT, DIM, state.anim_tick)).bold().bg(bg)
+            Style::new()
+                .fg(pulse_color(AMBER_BRIGHT, DIM, state.anim_tick))
+                .bold()
+                .bg(bg)
         } else {
             Style::new().fg(DIM).bg(bg)
         };
@@ -93,7 +99,9 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         "{} · {} · {}",
         state.session.mode.label(),
         provider,
-        state.harness.health_label(state.session.coordinator_provider(), state.running)
+        state
+            .harness
+            .health_label(state.session.coordinator_provider(), state.running)
     );
     let hint = ellipsize_cells(&hint, area.w.saturating_sub(2) as usize);
     let hint_x = area.right().saturating_sub(cell_width(&hint) as u16 + 2);
@@ -153,9 +161,10 @@ fn badge_for(tab: TabId, state: &AppState) -> Option<String> {
             .as_ref()
             .map(|plan| plan.status.clone())
             .filter(|status| !status.trim().is_empty()),
-        TabId::Code if !state.diff.lines.is_empty() => {
-            Some(format!("+{}-{}", state.diff.stats_added, state.diff.stats_removed))
-        }
+        TabId::Code if !state.diff.lines.is_empty() => Some(format!(
+            "+{}-{}",
+            state.diff.stats_added, state.diff.stats_removed
+        )),
         TabId::Code if !state.filemap.entries.is_empty() => {
             Some(format!("{} files", state.filemap.entries.len().min(99)))
         }
@@ -164,38 +173,17 @@ fn badge_for(tab: TabId, state: &AppState) -> Option<String> {
         TabId::Review if !state.checkpoints.entries.is_empty() => {
             Some(format!("cp{}", state.checkpoints.entries.len().min(99)))
         }
-        // ENJAMBRE: lo que el usuario necesita antes de mirar nada más.
-        // Herramientas en vuelo es la señal de "está trabajando"; los agentes en
-        // espera, la de "algo no avanza" — que es la que hoy no tiene nombre.
-        TabId::Swarm => {
-            let in_flight = state.swarm.orphaned_calls();
-            let waiting = state.swarm.waiting.len();
-            let blocked = state.roster.blocked().len();
-            if blocked > 0 {
-                Some(format!("{blocked}✗"))
-            } else if in_flight > 0 {
-                Some(format!("{in_flight}⚙"))
-            } else if waiting > 0 {
-                Some(format!("{waiting}⏳"))
-            } else if !state.roster.is_empty() {
-                Some(format!("{}⬡", state.roster.by_id.len().min(99)))
-            } else {
-                None
-            }
-        }
         _ => None,
     }
 }
 
 fn badge_style(tab: TabId, state: &AppState) -> Style {
     match tab {
-        TabId::Plan | TabId::Review if state.harness.approval_pending => Style::new().fg(YELLOW).bold(),
+        TabId::Plan | TabId::Review if state.harness.approval_pending => {
+            Style::new().fg(YELLOW).bold()
+        }
         TabId::Review if !state.conflicts.entries.is_empty() => Style::new().fg(RED).bold(),
         TabId::Mesa if state.running => Style::new().fg(GREEN).bold(),
-        // Esperar no es un error, pero sí algo que el usuario debe notar.
-        TabId::Swarm if state.swarm.waiting.len() > 0 => Style::new().fg(YELLOW).bold(),
-        TabId::Swarm if state.swarm.orphaned_calls() > 0 => Style::new().fg(GREEN).bold(),
-        TabId::Swarm if !state.roster.blocked().is_empty() => Style::new().fg(RED).bold(),
         TabId::Code if !state.diff.lines.is_empty() => Style::new().fg(WHITE).bold(),
         _ => Style::new().fg(AMBER_DIM),
     }
@@ -240,7 +228,10 @@ mod tests {
             .map(|(_, rect)| *rect)
             .expect("plan region");
 
-        assert_eq!(tab_at_col(Rect::new(0, 0, 120, 1), plan_region.x, &state), Some(TabId::Plan));
+        assert_eq!(
+            tab_at_col(Rect::new(0, 0, 120, 1), plan_region.x, &state),
+            Some(TabId::Plan)
+        );
         assert!(plan_region.w > "⬡ PLAN[2]  ".chars().count() as u16);
     }
 }

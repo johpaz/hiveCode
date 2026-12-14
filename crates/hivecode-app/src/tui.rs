@@ -74,7 +74,7 @@ impl TuiUi {
             "critical",
             "init",
             json!({
-                "session_id": session, "workers": ["bee", "scout", "builder", "verifier", "spider"],
+                "session_id": session, "workers": ["bee"],
                 "mode": mode.as_str(), "provider": provider, "model": model,
                 "project_name": name, "project_path": project, "version": env!("CARGO_PKG_VERSION"),
             }),
@@ -178,7 +178,7 @@ fn phase_of(tool: &str) -> &'static str {
         "fs_write" | "fs_edit" | "git_commit" => "writing",
         "command_run" | "verify_run" => "executing",
         "fs_grep" | "find_symbol" | "web_search" | "adr_search" => "searching",
-        "task_delegate" | "task_delegate_group" | "task_revise" | "wait_for" => "thinking",
+        "explorar" => "thinking",
         _ => "reading",
     }
 }
@@ -232,6 +232,7 @@ impl Ui for TuiUi {
             }
             Event::ToolDone { name, ok } => self.finish(agent, name, *ok, ""),
             Event::ToolDenied { name, reason } => self.finish(agent, name, false, reason),
+            Event::Waiting { message } => self.note(&format!("⏳ {agent}: {message}")),
         }
     }
 
@@ -248,65 +249,10 @@ impl Ui for TuiUi {
         )
     }
 
-    fn gate(&self, gate: &str, text: &str) -> bool {
-        self.ask(
-            "bee",
-            gate,
-            "Aprobar el resultado",
-            &clip(text, 6000),
-            "gate",
-        )
-    }
-
-    fn swarm(&self, event: &hivecode_swarm::SwarmEvent) {
-        use hivecode_swarm::SwarmEvent::*;
-        match event {
-            Delegated {
-                id,
-                from,
-                to,
-                summary,
-            } => {
-                self.send("normal", "swarm_collaboration", json!({"event_id": format!("{id}:start"), "delegation_id": id,
-                    "from": from, "to": to, "kind": "delegation", "summary": summary, "at": now_ms()}));
-                self.send(
-                    "normal",
-                    "worker_update",
-                    json!({"worker": to, "parent_id": from, "phase": "thinking",
-                    "status": "running", "display_name": to, "activity": summary}),
-                );
-            }
-            Finished {
-                id,
-                from,
-                to,
-                ok,
-                summary,
-            } => {
-                self.send("normal", "swarm_collaboration", json!({"event_id": format!("{id}:end"), "delegation_id": id,
-                    "from": from, "to": to, "kind": if *ok { "handoff" } else { "failed" }, "summary": summary, "at": now_ms()}));
-                self.send("normal", "worker_update", json!({"worker": to, "parent_id": from,
-                    "phase": if *ok { "done" } else { "error" }, "status": if *ok { "done" } else { "error" },
-                    "display_name": to, "activity": summary}));
-            }
-            Waiting {
-                worker,
-                for_refs,
-                reason,
-            } => {
-                self.send("normal", "esperando", json!({"agent": worker, "esperando_a": for_refs, "razon": reason, "at": now_ms()}));
-            }
-        }
-    }
-
     fn done(&self, report: &Report) {
         *self.last_run.lock().unwrap_or_else(|e| e.into_inner()) = Some(report.run_id.clone());
         self.send("normal", "assistant_done", json!({}));
-        if report
-            .harness
-            .as_ref()
-            .is_some_and(|h| h["status"] == "ready")
-        {
+        if report.plan {
             self.plan_ready.store(true, Ordering::SeqCst);
             self.send("normal", "plan_approval_request", json!({}));
         }
@@ -318,17 +264,20 @@ impl Ui for TuiUi {
             self.send("low", "file_risk_update", json!({"path": risk["path"], "risk": risk["risk"],
                 "operation": "modified", "agent": "bee", "adr_ref": risk["adr"], "reason": risk["reason"]}));
         }
-        let mut note = format!(
-            "Corrida {} · cambios: {}",
-            report.run_id, report.integration
-        );
-        if report.undoable {
-            note.push_str(&format!(
-                " · se puede deshacer: hivecode rollback {}",
-                report.run_id
-            ));
+        // A chat turn that changed nothing has no run worth announcing.
+        if report.integration != "noop" || report.undoable {
+            let mut note = format!(
+                "Corrida {} · cambios: {}",
+                report.run_id, report.integration
+            );
+            if report.undoable {
+                note.push_str(&format!(
+                    " · se puede deshacer: hivecode rollback {}",
+                    report.run_id
+                ));
+            }
+            self.history("system", &note);
         }
-        self.history("system", &note);
     }
 }
 
@@ -441,6 +390,17 @@ fn start(
     let cancel = CancellationToken::new();
     let (task_ui, task_cancel, task_pending) = (ui.clone(), cancel.clone(), pending.clone());
     let task = tokio::spawn(async move {
+        // A model is still being loaded: wait for it instead of asking the backend again.
+        if crate::tui_settings::model_loading() {
+            task_ui.status(true, "Esperando a que el modelo termine de cargar…");
+            while crate::tui_settings::model_loading() {
+                if task_cancel.is_cancelled() {
+                    task_ui.status(false, "Cancelado");
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
+        }
         task_ui.status(true, "Trabajando…");
         match crate::run(args, task_ui.clone(), task_cancel).await {
             Ok(()) => {
@@ -460,6 +420,9 @@ fn start(
 
 pub async fn serve(base: Args) -> hivecode_host::Result<()> {
     let tui = find_tui()?;
+    // First start with the previous hivecode's data and no settings of ours: import them (it is said in the
+    // TUI once it is up, not on stderr, which would be drawn over the screen).
+    let imported = crate::legacy::auto(&home());
     // The socket lives in a directory only its owner can enter, and is itself owner-only: whoever can
     // connect can drive the agent (approve tools, run tasks), so it must not depend on the umask.
     let run_dir = home().join("run");
@@ -527,6 +490,21 @@ pub async fn serve(base: Args) -> hivecode_host::Result<()> {
     let db = base.db.clone().unwrap_or_else(crate::db_dir);
     let session = format!("tui-{}", std::process::id());
     ui.init(&session, mode, &provider_name, &model, &project);
+    // What was imported is said in the status bar, NOT in the history: the TUI paints its welcome screen only
+    // while the history is empty, and any entry would take it away before the person has typed anything.
+    let ready_note = match &imported {
+        Some(Ok(legacy)) if !legacy.providers.is_empty() => format!(
+            "Listo · configuración de la versión anterior importada ({} proveedores, activo: {})",
+            legacy.providers.len(),
+            legacy.default.as_deref().unwrap_or("—")
+        ),
+        Some(Err(error)) => {
+            format!("Listo · ⚠ no pude importar la configuración anterior: {error}")
+        }
+        _ => "Listo".to_owned(),
+    };
+    // Nothing to talk to yet: the welcome screen stays and the form to add a provider opens over it.
+    let mut needs_setup = model.is_empty();
     // The history, as restore points to undo and a cut run to resume.
     announce_runs(&ui, &db);
 
@@ -543,8 +521,17 @@ pub async fn serve(base: Args) -> hivecode_host::Result<()> {
         };
         match message["type"].as_str().unwrap_or_default() {
             "exit" => break,
-            "ready" => ui.status(false, "Listo"),
-            "request_settings" => ui.settings(settings.data()),
+            "ready" => {
+                settings.sync_models(&ui);
+                ui.status(false, &ready_note);
+                if std::mem::take(&mut needs_setup) {
+                    settings.command(&ui, "/provider add");
+                }
+            }
+            "request_settings" => {
+                settings.sync_models(&ui);
+                ui.settings(settings.data());
+            }
             "rollback" => {
                 let id = message["checkpoint_id"]
                     .as_str()
@@ -719,9 +706,29 @@ pub async fn serve(base: Args) -> hivecode_host::Result<()> {
                     ui.history("system", "Ya hay una tarea en curso (/halt la detiene).");
                     continue;
                 }
-                ui.history("user", &input);
+                // Images pasted or dragged into the box travel as `[img:/path]`: they leave the text
+                // and go to the model as attachments of this turn.
+                let (input, images, problems) = take_images(&input);
+                for problem in problems {
+                    ui.history("system", &format!("⚠ {problem}"));
+                }
+                if input.is_empty() && images.is_empty() {
+                    continue;
+                }
+                let input = if input.is_empty() {
+                    "Describe la imagen y responde a lo que muestra.".to_owned()
+                } else {
+                    input
+                };
+                let shown = match images.len() {
+                    0 => input.clone(),
+                    n => format!("{input}\n[{n} imagen(es) adjunta(s)]"),
+                };
+                ui.history("user", &shown);
+                let mut with = base.clone();
+                with.attachments = images;
                 running = Some(start(
-                    &base,
+                    &with,
                     &ui,
                     input.clone(),
                     input,
@@ -749,9 +756,64 @@ pub async fn serve(base: Args) -> hivecode_host::Result<()> {
     Ok(())
 }
 
+/// Splits a message into its text and the images it names with `[img:/path]`. A path that cannot
+/// be read as an image is reported and left out; the rest of the message still goes.
+fn take_images(input: &str) -> (String, Vec<serde_json::Value>, Vec<String>) {
+    let (mut text, mut images, mut problems) = (String::new(), vec![], vec![]);
+    let mut rest = input;
+    while let Some(start) = rest.find("[img:") {
+        text.push_str(&rest[..start]);
+        let after = &rest[start + 5..];
+        let Some(end) = after.find(']') else {
+            text.push_str(&rest[start..]);
+            rest = "";
+            break;
+        };
+        match crate::image_attachment(&after[..end]) {
+            Ok(image) => images.push(image),
+            Err(e) => problems.push(e),
+        }
+        rest = &after[end + 1..];
+    }
+    text.push_str(rest);
+    (
+        text.split_whitespace().collect::<Vec<_>>().join(" "),
+        images,
+        problems,
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::extract;
+    use super::{extract, take_images};
+
+    #[test]
+    fn image_tokens_leave_the_text_and_become_attachments() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("a b.png");
+        std::fs::write(&png, [0x89, b'P', b'N', b'G', 1, 2, 3]).unwrap();
+        let note = dir.path().join("nota.txt");
+        std::fs::write(&note, "hola").unwrap();
+        let message = format!(
+            "qué ves aquí [img:{}] y en esto [img:{}] [img:/no/existe.png] fin",
+            png.display(),
+            note.display()
+        );
+        let (text, images, problems) = take_images(&message);
+        assert_eq!(text, "qué ves aquí y en esto fin");
+        assert_eq!(images.len(), 1);
+        assert_eq!(images[0]["media_type"], "image/png");
+        assert_eq!(images[0]["kind"], "image");
+        assert_eq!(
+            problems.len(),
+            2,
+            "a text file and a missing file are reported: {problems:?}"
+        );
+        assert_eq!(
+            take_images("sin imágenes [img: roto").0,
+            "sin imágenes [img: roto"
+        );
+    }
 
     #[test]
     fn the_embedded_tui_is_extracted_once_executable_and_named_by_its_content() {

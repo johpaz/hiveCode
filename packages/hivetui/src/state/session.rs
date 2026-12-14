@@ -4,13 +4,11 @@
 /// índice, así que la lista del tabbar y la numeración no pueden desincronizarse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TabId {
-    /// El enjambre en vivo: quién es, qué tool llama, qué espera.
+    /// El chat: la conversación, la narración y el razonamiento. Es lo que se ve al abrir.
     #[default]
-    Swarm,
-    /// El plan, con sus fases y de quién depende cada una.
-    Plan,
-    /// El campo: chat, narración y razonamiento.
     Mesa,
+    /// El plan, con sus fases.
+    Plan,
     /// Diffs, archivos y checkpoints.
     Code,
     /// Veredictos, conflictos y seguridad.
@@ -18,10 +16,9 @@ pub enum TabId {
 }
 
 /// La lista canónica de vistas. El tabbar la consume; `from_num` deriva de aquí.
-pub const ALL_TABS: [TabId; 5] = [
-    TabId::Swarm,
-    TabId::Plan,
+pub const ALL_TABS: [TabId; 4] = [
     TabId::Mesa,
+    TabId::Plan,
     TabId::Code,
     TabId::Review,
 ];
@@ -39,8 +36,7 @@ impl TabId {
         // Los comandos y la bienvenida anuncian `/layout plan|code|review`: los nombres en inglés
         // llevan a la misma vista que el slug en español.
         let lower = match lower.as_str() {
-            "swarm" => "enjambre",
-            "table" | "thought" => "mesa",
+            "table" | "thought" | "mesa" => "chat",
             "code" => "codigo",
             "review" => "revision",
             other => other,
@@ -53,9 +49,8 @@ impl TabId {
     /// etiqueta se traduzca.
     pub fn slug(&self) -> &'static str {
         match self {
-            TabId::Swarm => "enjambre",
             TabId::Plan => "plan",
-            TabId::Mesa => "mesa",
+            TabId::Mesa => "chat",
             TabId::Code => "codigo",
             TabId::Review => "revision",
         }
@@ -64,9 +59,8 @@ impl TabId {
     /// Etiqueta del tabbar. En español: el proyecto es 100 % en español.
     pub fn label(&self) -> &'static str {
         match self {
-            TabId::Swarm => "ENJAMBRE",
             TabId::Plan => "PLAN",
-            TabId::Mesa => "MESA",
+            TabId::Mesa => "CHAT",
             TabId::Code => "CÓDIGO",
             TabId::Review => "REVISIÓN",
         }
@@ -80,7 +74,6 @@ impl TabId {
             .unwrap_or(1)
     }
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReplMode {
@@ -155,11 +148,15 @@ impl SessionState {
     /// agente resuelve, no el provider por defecto de la sesión. Hasta que llega el contexto del
     /// coordinador se usa el de la sesión.
     pub fn coordinator_provider(&self) -> &str {
-        self.coordinator_context.as_ref().map_or(self.provider.as_str(), |ctx| ctx.provider.as_str())
+        self.coordinator_context
+            .as_ref()
+            .map_or(self.provider.as_str(), |ctx| ctx.provider.as_str())
     }
 
     pub fn coordinator_model(&self) -> &str {
-        self.coordinator_context.as_ref().map_or(self.model.as_str(), |ctx| ctx.model.as_str())
+        self.coordinator_context
+            .as_ref()
+            .map_or(self.model.as_str(), |ctx| ctx.model.as_str())
     }
 }
 
@@ -212,7 +209,11 @@ mod tests {
             assert_eq!(TabId::from_name(tab.slug()), Some(tab));
             assert_eq!(TabId::from_name(&tab.slug().to_uppercase()), Some(tab));
         }
-        assert_eq!(TabId::from_name("dashboard"), None, "el nombre viejo no debe revivir");
+        assert_eq!(
+            TabId::from_name("dashboard"),
+            None,
+            "el nombre viejo no debe revivir"
+        );
         assert_eq!(TabId::from_name("focus"), None);
     }
 
@@ -220,10 +221,20 @@ mod tests {
     fn every_label_is_uppercase_and_free_of_english_view_names() {
         // El tabbar es lo primero que ve el usuario: si aparece una etiqueta en
         // ingles, el proyecto deja de ser 100 % español.
-        let english = ["FOCUS", "CODE", "REVIEW", "DASHBOARD", "WORKERS", "SETTINGS"];
+        let english = [
+            "FOCUS",
+            "CODE",
+            "REVIEW",
+            "DASHBOARD",
+            "WORKERS",
+            "SETTINGS",
+        ];
         for tab in ALL_TABS {
             let label = tab.label();
-            assert!(!label.chars().any(|c| c.is_lowercase()), "{label} no esta en mayusculas");
+            assert!(
+                !label.chars().any(|c| c.is_lowercase()),
+                "{label} no esta en mayusculas"
+            );
             for word in english {
                 assert_ne!(label, word, "la etiqueta {label} sigue en ingles");
             }
@@ -239,14 +250,17 @@ mod tests {
         // una etiqueta mas ancha que su slot parte el tabbar.
         for tab in ALL_TABS {
             let label = tab.label();
-            assert!(crate::ui::text::cell_width(label) <= 8, "{label} es muy ancho");
+            assert!(
+                crate::ui::text::cell_width(label) <= 8,
+                "{label} es muy ancho"
+            );
         }
     }
 
     #[test]
     fn swarm_is_the_landing_view() {
         // La vista que responde "¿que esta pasando ahora?" debe ser la primera.
-        assert_eq!(TabId::default(), TabId::Swarm);
+        assert_eq!(TabId::default(), TabId::Mesa);
         assert_eq!(TabId::default().num(), 1);
     }
 

@@ -234,7 +234,7 @@ async fn a_configured_mcp_server_is_connected_and_its_tool_can_be_called_in_auto
     );
 }
 
-/// A fake model that answers by who asks (found in the system prompt), for the swarm.
+/// A fake model that answers by who asks (found in the system prompt): always the lead.
 async fn serve_by(reply: impl Fn(&str, &Value) -> String + Send + Sync + 'static) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -272,156 +272,13 @@ async fn serve_by(reply: impl Fn(&str, &Value) -> String + Send + Sync + 'static
                     .as_str()
                     .unwrap_or("")
                     .to_owned();
-                let who = ["BEE", "Scout", "Builder"]
-                    .into_iter()
-                    .find(|w| system.contains(&format!("Eres {w}")))
-                    .unwrap_or("other");
+                let _ = &system;
+                let who = "BEE";
                 let _ = socket.write_all(reply(who, &body).as_bytes()).await;
             });
         }
     });
     port
-}
-
-#[tokio::test]
-async fn the_swarm_flag_makes_bee_delegate_to_workers_and_their_work_reaches_the_project() {
-    let port = serve_by(|who, body| {
-        let answered_tool = body["messages"].as_array().is_some_and(|m| m.iter().any(|x| x["role"] == "tool"));
-        match (who, answered_tool) {
-            ("BEE", false) => tool_call(
-                "task_delegate_group",
-                json!({"tasks":[
-                    {"worker_id":"scout","task_description":"explora el proyecto","ref":"S"},
-                    {"worker_id":"builder","task_description":"crea equipo.txt","ref":"B","after":["S"]}]}),
-            ),
-            ("BEE", true) => answer("equipo listo"),
-            ("Builder", false) => tool_call("fs_write", json!({"path":"equipo.txt","content":"del builder\n"})),
-            ("Builder", true) => answer("construido"),
-            _ => answer("HALLAZGO-DEL-SCOUT"),
-        }
-    })
-    .await;
-    let project = repo();
-    let home = tempfile::tempdir().unwrap();
-    let out = tokio::task::spawn_blocking({
-        let (p, h) = (project.path().to_owned(), home.path().to_owned());
-        move || {
-            Command::new(env!("CARGO_BIN_EXE_hivecode"))
-                .args([
-                    "run",
-                    "--headless",
-                    "--swarm",
-                    "--model",
-                    "fake",
-                    "--mode",
-                    "auto",
-                    "--root",
-                ])
-                .arg(&p)
-                .args(["--base-url", &format!("http://127.0.0.1:{port}/v1")])
-                .arg("monta un equipo")
-                .env("HIVECODE_API_KEY", "fake")
-                .env("HIVE_HOME", &h)
-                .env("TMPDIR", &h)
-                .output()
-                .unwrap()
-        }
-    })
-    .await
-    .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success(),
-        "stderr: {}\nstdout: {stdout}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let done: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
-    assert_eq!(done["content"], "equipo listo");
-    assert_eq!(done["integration"], "integrated");
-    assert_eq!(
-        std::fs::read_to_string(project.path().join("equipo.txt")).unwrap(),
-        "del builder\n"
-    );
-    // BEE asked twice, the builder twice and the scout once: all against the same run budget.
-    assert_eq!(done["budget"]["model_calls"], 5, "{done}");
-    assert!(
-        stdout.contains(r#""type":"worker_tool""#) && stdout.contains("fs_write"),
-        "the workers' tool use is reported: {stdout}"
-    );
-}
-
-#[tokio::test]
-async fn the_swarm_goes_through_the_harness_which_runs_the_project_and_asks_for_one_repair() {
-    let port = serve_by(|who, body| {
-        if who != "BEE" {
-            return answer("x");
-        }
-        let messages = body["messages"].as_array().unwrap();
-        let last_is_tool = messages.last().is_some_and(|m| m["role"] == "tool");
-        let last_user = messages
-            .iter()
-            .rev()
-            .find(|m| m["role"] == "user")
-            .and_then(|m| m["content"].as_str())
-            .unwrap_or("");
-        if last_is_tool {
-            answer("hecho")
-        } else if last_user.contains("salió en rojo") {
-            tool_call("fs_write", json!({"path":"equipo.txt","content":"ya\n"}))
-        } else {
-            answer("no toqué nada")
-        }
-    })
-    .await;
-    let project = repo();
-    std::fs::create_dir_all(project.path().join(".hivecode")).unwrap();
-    std::fs::write(
-        project.path().join(".hivecode/verify.json"),
-        r#"{"test":"test -f equipo.txt"}"#,
-    )
-    .unwrap();
-    let home = tempfile::tempdir().unwrap();
-    let out = tokio::task::spawn_blocking({
-        let (p, h) = (project.path().to_owned(), home.path().to_owned());
-        move || {
-            Command::new(env!("CARGO_BIN_EXE_hivecode"))
-                .args([
-                    "run",
-                    "--headless",
-                    "--swarm",
-                    "--model",
-                    "fake",
-                    "--mode",
-                    "auto",
-                    "--root",
-                ])
-                .arg(&p)
-                .args(["--base-url", &format!("http://127.0.0.1:{port}/v1")])
-                .arg("corrige el bug agregando equipo.txt")
-                .env("HIVECODE_API_KEY", "fake")
-                .env("HIVE_HOME", &h)
-                .env("TMPDIR", &h)
-                .output()
-                .unwrap()
-        }
-    })
-    .await
-    .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success(),
-        "stderr: {}\nstdout: {stdout}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let done: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
-    assert_eq!(done["harness"]["route"], "scoped", "{done}");
-    assert_eq!(done["harness"]["repair_cycles"], 1);
-    assert_eq!(done["harness"]["status"], "completed");
-    assert!(done["content"].as_str().unwrap().contains("todo en verde"));
-    assert_eq!(
-        std::fs::read_to_string(project.path().join("equipo.txt")).unwrap(),
-        "ya\n"
-    );
 }
 
 fn hivecode(home: &Path, args: &[&str]) -> std::process::Output {
@@ -539,67 +396,6 @@ async fn a_run_that_changed_nothing_has_nothing_to_undo_and_a_changed_project_is
         std::fs::read_to_string(project.path().join("a.txt")).unwrap(),
         "editado luego por la persona\n"
     );
-}
-
-#[tokio::test]
-async fn a_scout_report_is_reused_by_the_next_run_on_the_same_project() {
-    let scout_calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counter = scout_calls.clone();
-    let port = serve_by(move |who, body| {
-        let answered_tool = body["messages"]
-            .as_array()
-            .is_some_and(|m| m.iter().any(|x| x["role"] == "tool"));
-        match (who, answered_tool) {
-            ("BEE", false) => tool_call(
-                "task_delegate",
-                json!({"worker_id":"scout","task_description":"revisa a.txt y resume"}),
-            ),
-            ("BEE", true) => answer("listo"),
-            _ => {
-                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                answer("INFORME-DEL-SCOUT")
-            }
-        }
-    })
-    .await;
-    let project = repo();
-    let home = tempfile::tempdir().unwrap();
-    for expected in [1, 1] {
-        let (p, h) = (project.path().to_owned(), home.path().to_owned());
-        let out = tokio::task::spawn_blocking(move || {
-            Command::new(env!("CARGO_BIN_EXE_hivecode"))
-                .args([
-                    "run",
-                    "--headless",
-                    "--swarm",
-                    "--model",
-                    "fake",
-                    "--mode",
-                    "auto",
-                    "--root",
-                ])
-                .arg(&p)
-                .args(["--base-url", &format!("http://127.0.0.1:{port}/v1")])
-                .arg("monta un equipo")
-                .env("HIVECODE_API_KEY", "fake")
-                .env("HIVE_HOME", &h)
-                .env("TMPDIR", &h)
-                .output()
-                .unwrap()
-        })
-        .await
-        .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(
-            scout_calls.load(std::sync::atomic::Ordering::SeqCst),
-            expected,
-            "the second run did not call the scout again"
-        );
-    }
 }
 
 type Bodies = std::sync::Arc<std::sync::Mutex<Vec<(String, Value)>>>;
@@ -733,81 +529,6 @@ async fn a_resumed_run_continues_the_lead_conversation_on_the_same_project() {
 }
 
 #[tokio::test]
-async fn a_resumed_swarm_can_revise_a_worker_of_the_earlier_run_with_its_context() {
-    let (port, bodies) = serve_recording(|who, body| match who {
-        "BEE" => {
-            if last_role(body) == "tool" {
-                answer(if last_user(body).contains("FEEDBACK-91") {
-                    "revisado"
-                } else {
-                    "listo"
-                })
-            } else if last_user(body).contains("FEEDBACK-91") {
-                tool_call(
-                    "task_revise",
-                    json!({"task_id":"D1","feedback":"FEEDBACK-91 falta b.txt"}),
-                )
-            } else {
-                tool_call(
-                    "task_delegate",
-                    json!({"worker_id":"scout","task_description":"revisa a.txt y resume"}),
-                )
-            }
-        }
-        _ => answer(if body.to_string().contains("FEEDBACK-91") {
-            "CORREGIDO"
-        } else {
-            "primer informe"
-        }),
-    })
-    .await;
-    let project = repo();
-    let home = tempfile::tempdir().unwrap();
-    let root = project.path().to_str().unwrap().to_owned();
-    let first = done_of(
-        &run_args(
-            port,
-            home.path(),
-            vec!["--swarm".into(), "--root".into(), root],
-            "monta un equipo",
-        )
-        .await,
-    );
-    let id = first["run_id"].as_str().unwrap().to_owned();
-
-    // --swarm is not repeated: the run says it used it, and the lead needs the same tools to reopen.
-    let second = done_of(
-        &run_args(
-            port,
-            home.path(),
-            vec!["--resume".into(), id],
-            "FEEDBACK-91 falta cubrir b.txt",
-        )
-        .await,
-    );
-    assert_eq!(second["content"], "revisado");
-    let scout_requests: Vec<String> = bodies
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(w, _)| w == "Scout")
-        .map(|(_, b)| b.to_string())
-        .collect();
-    assert_eq!(
-        scout_requests.len(),
-        2,
-        "one run and one revision, no new scout"
-    );
-    let revision = &scout_requests[1];
-    assert!(
-        revision.contains("revisa a.txt y resume")
-            && revision.contains("primer informe")
-            && revision.contains("FEEDBACK-91 falta b.txt"),
-        "the scout resumed its own session after a restart: {revision}"
-    );
-}
-
-#[tokio::test]
 async fn resuming_fails_with_a_clear_reason_when_it_cannot_be_done() {
     let port = serve_by(|_, body| {
         if last_role(body) == "tool" {
@@ -839,18 +560,6 @@ async fn resuming_fails_with_a_clear_reason_when_it_cannot_be_done() {
             .await
         )
         .contains("no existe la corrida")
-    );
-    assert!(
-        message(
-            run_args(
-                port,
-                home.path(),
-                vec!["--resume".into(), id.clone(), "--swarm".into()],
-                "sigue"
-            )
-            .await
-        )
-        .contains("sin --swarm")
     );
     // A different model would not reopen the lead's session: said in words, not as an SDK code.
     let (h, id2) = (home.path().to_owned(), id.clone());
@@ -1726,7 +1435,7 @@ async fn the_settings_hub_lists_edits_and_refreshes_providers_and_mcp_servers() 
         .iter()
         .map(|a| a["id"].as_str().unwrap())
         .collect();
-    assert_eq!(agents, ["bee", "scout", "builder", "verifier", "spider"]);
+    assert_eq!(agents, ["bee"]);
     let added = hubs[1]["providers"][0].clone();
     assert_eq!(
         (
@@ -1802,13 +1511,13 @@ async fn a_plan_made_in_plan_mode_waits_for_approval_and_each_answer_does_what_i
         if user.contains("Plan aprobado") || user.contains("Contexto adicional") {
             tool_call("fs_write", json!({"path":"arreglo.txt","content":"x\n"}))
         } else {
-            answer("1. leer el login\n2. corregirlo")
+            answer("1. leer el login\n2. corregirlo\n[PLAN]")
         }
     })
     .await;
     let project = repo();
     let home = tempfile::tempdir().unwrap();
-    let flags = vec!["--swarm".to_owned(), "--mode".to_owned(), "plan".to_owned()];
+    let flags = vec!["--mode".to_owned(), "plan".to_owned()];
 
     // Approve: the plan runs in auto mode, once.
     let steps = json!([
@@ -1966,194 +1675,7 @@ async fn the_real_tui_settings_hub_shows_the_providers_and_mcp_servers_of_the_ru
     let _ = child.wait();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_hive_gets_real_relations_waits_and_worker_states_from_the_swarm() {
-    let port = serve_by(|who, body| {
-        let tool_last = last_role(body) == "tool";
-        match (who, tool_last) {
-            ("BEE", false) => tool_call("task_delegate_group", json!({"tasks":[
-                {"worker_id":"scout","task_description":"explora el proyecto","ref":"S"},
-                {"worker_id":"builder","task_description":"crea equipo.txt","ref":"B","after":["S"]}]})),
-            ("BEE", true) => answer("listo"),
-            ("Builder", false) => tool_call("fs_write", json!({"path":"equipo.txt","content":"x\n"})),
-            ("Builder", true) => answer("construido"),
-            _ => answer("informe del scout"),
-        }
-    }).await;
-    let project = repo();
-    let home = tempfile::tempdir().unwrap();
-    let steps = json!([
-        {"until": "init"},
-        {"send": {"type": "submit", "input": "monta un equipo"}},
-        {"until": "status", "where": {"running": false, "msg": "Listo"}},
-        {"send": {"type": "exit"}}
-    ]);
-    let (out, got) = with_fake_tui(
-        port,
-        home.path(),
-        project.path(),
-        steps,
-        vec!["--swarm".into(), "--mode".into(), "auto".into()],
-    )
-    .await;
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-
-    let relations = kinds(&got, "swarm_collaboration");
-    let of = |to: &str, kind: &str| {
-        relations
-            .iter()
-            .find(|r| r["to"] == to && r["kind"] == kind)
-            .unwrap_or_else(|| panic!("no {kind} for {to}: {relations:?}"))
-            .clone()
-    };
-    let (scout_start, scout_end) = (of("scout", "delegation"), of("scout", "handoff"));
-    assert_eq!(scout_start["from"], "bee");
-    assert_eq!(
-        scout_start["delegation_id"], scout_end["delegation_id"],
-        "one delegation, from start to handoff"
-    );
-    assert_ne!(
-        scout_start["event_id"], scout_end["event_id"],
-        "each event has its own id: the TUI drops repeats"
-    );
-    assert_eq!(scout_start["summary"], "explora el proyecto");
-    let builder_start = of("builder", "delegation");
-    let position = |value: &Value| relations.iter().position(|r| r == value).unwrap();
-    assert!(
-        position(&scout_end) < position(&builder_start),
-        "the builder was delegated to only after the scout's handoff"
-    );
-    of("builder", "handoff");
-
-    let waits = kinds(&got, "esperando");
-    assert_eq!(
-        (waits[0]["agent"].as_str(), waits[0]["razon"].as_str()),
-        (Some("builder"), Some("dependencia"))
-    );
-    assert_eq!(waits[0]["esperando_a"], json!(["S"]));
-
-    let updates = kinds(&got, "worker_update");
-    let states = |worker: &str| -> Vec<(String, String)> {
-        updates
-            .iter()
-            .filter(|u| u["worker"] == worker)
-            .map(|u| {
-                (
-                    u["phase"].as_str().unwrap().to_owned(),
-                    u["status"].as_str().unwrap().to_owned(),
-                )
-            })
-            .collect()
-    };
-    let scout = states("scout");
-    assert_eq!(scout.first().unwrap().1, "running");
-    assert_eq!(
-        scout.last().unwrap(),
-        &("done".to_owned(), "done".to_owned())
-    );
-    assert!(
-        states("builder")
-            .iter()
-            .any(|(phase, status)| phase == "writing" && status == "running"),
-        "fs_write is `writing`: {:?}",
-        states("builder")
-    );
-    assert!(
-        updates
-            .iter()
-            .filter(|u| u["worker"] != "bee")
-            .all(|u| u["parent_id"] == "bee"),
-        "every worker hangs from the lead"
-    );
-    assert!(
-        states("bee").iter().any(|(phase, _)| phase == "thinking"),
-        "the lead delegating is `thinking`: {:?}",
-        states("bee")
-    );
-}
-
-/// The real `hivetui`: after a delegation the swarm view names the workers the Rust side delegated to.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_real_tui_draws_the_workers_the_lead_delegated_to() {
-    use std::io::{BufRead, Write};
-    let tui =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/hivetui/target/debug/hivetui");
-    if !tui.is_file() {
-        eprintln!("skipped: packages/hivetui is not built");
-        return;
-    }
-    let port = serve_by(|who, body| match (who, last_role(body) == "tool") {
-        ("BEE", false) => tool_call(
-            "task_delegate",
-            json!({"worker_id":"scout","task_description":"explora el proyecto"}),
-        ),
-        ("BEE", true) => answer("FIN-DEL-EQUIPO"),
-        _ => answer("informe"),
-    })
-    .await;
-    let project = repo();
-    let home = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_hivecode"))
-        .args(["--swarm", "--model", "fake", "--mode", "auto", "--root"])
-        .arg(project.path())
-        .args(["--base-url", &format!("http://127.0.0.1:{port}/v1")])
-        .env("HIVE_HOME", home.path())
-        .env("TMPDIR", home.path())
-        .env("HIVECODE_API_KEY", "x")
-        .env("HIVECODE_TUI_BIN", &tui)
-        .env("HIVETUI_HEADLESS", "1")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    std::thread::spawn(move || {
-        for line in std::io::BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-        {
-            if tx.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let wait_for = |what: &str| -> String {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        let mut last = String::new();
-        while std::time::Instant::now() < deadline {
-            if let Ok(frame) = rx.recv_timeout(std::time::Duration::from_millis(200)) {
-                if frame.to_lowercase().contains(&what.to_lowercase()) {
-                    return frame;
-                }
-                last = frame;
-            }
-        }
-        panic!("the TUI never showed {what:?}; last frame: {last}");
-    };
-    wait_for("\"frame\"");
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    stdin.write_all("monta un equipo\r".as_bytes()).unwrap();
-    stdin.flush().unwrap();
-    wait_for("FIN-DEL-EQUIPO");
-    // Key `1` (empty input) pins the swarm view, which draws the hive.
-    stdin.write_all(b"1").unwrap();
-    stdin.flush().unwrap();
-    let frame = wait_for("scout");
-    assert!(
-        frame.contains("\"tab\":\"enjambre\"") || frame.to_lowercase().contains("enjambre"),
-        "{frame}"
-    );
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
+/// The real `hivetui`: after an exploration the view names the explorers the Rust side started.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_tui_lists_restore_points_for_runs_and_undoes_one_when_asked() {
     let port = serve_by(|_, body| {
@@ -3165,7 +2687,7 @@ async fn a_run_with_notify_tells_telegram_how_it_ended_and_a_failed_notice_does_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn stats_summarise_the_runs_by_route_with_their_cost() {
+async fn stats_summarise_the_runs_with_their_cost() {
     let port = serve_by(|_, _| answer("hecho")).await;
     let (project, home) = (repo(), tempfile::tempdir().unwrap());
     let empty = String::from_utf8_lossy(&hivecode(home.path(), &["stats"]).stdout).into_owned();
@@ -3178,7 +2700,6 @@ async fn stats_summarise_the_runs_by_route_with_their_cost() {
                 vec![
                     "--mode".into(),
                     "plan".into(),
-                    "--swarm".into(),
                     "--root".into(),
                     project.path().to_str().unwrap().into(),
                 ],
@@ -3190,7 +2711,7 @@ async fn stats_summarise_the_runs_by_route_with_their_cost() {
     let report: Value =
         serde_json::from_slice(&hivecode(home.path(), &["stats", "--json"]).stdout).unwrap();
     assert_eq!(report["runs"], 2);
-    let conversation = &report["by_route"]["conversation"];
+    let conversation = &report["by_route"]["plain"];
     assert_eq!(
         (
             conversation["runs"].as_u64(),
@@ -3199,13 +2720,10 @@ async fn stats_summarise_the_runs_by_route_with_their_cost() {
         (Some(2), Some(2)),
         "{report}"
     );
-    assert!(
-        conversation["avg_model_calls"].as_f64().unwrap() >= 1.0,
-        "{report}"
-    );
+    assert!(conversation["avg_seconds"].as_f64().is_some(), "{report}");
     let text = String::from_utf8_lossy(&hivecode(home.path(), &["stats"]).stdout).into_owned();
     assert!(
-        text.contains("2 corridas") && text.contains("conversation: 2 corridas — 2 completadas"),
+        text.contains("2 corridas") && text.contains("plain: 2 corridas — 2 completadas"),
         "{text}"
     );
 }
@@ -3365,7 +2883,7 @@ fn telegram_allow_list_takes_only_person_ids_and_the_daemon_refuses_approval_mod
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn stats_report_which_tools_each_role_called_against_what_its_profile_loads() {
+async fn stats_report_which_tools_each_agent_called_against_what_its_profile_loads() {
     // The lead reads a file once; the model then answers.
     let port = serve_by(|_, body| {
         if last_role(body) == "tool" {
@@ -3385,7 +2903,6 @@ async fn stats_report_which_tools_each_role_called_against_what_its_profile_load
                 vec![
                     "--mode".into(),
                     "plan".into(),
-                    "--swarm".into(),
                     "--root".into(),
                     project.path().to_str().unwrap().into(),
                 ],
@@ -3413,7 +2930,7 @@ async fn stats_report_which_tools_each_role_called_against_what_its_profile_load
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t == "task_delegate"),
+            .any(|t| t == "outline"),
         "loaded but never called: {report}"
     );
     assert!(
@@ -3425,9 +2942,280 @@ async fn stats_report_which_tools_each_role_called_against_what_its_profile_load
     );
     let text = String::from_utf8_lossy(&hivecode(home.path(), &["stats"]).stdout).into_owned();
     assert!(
-        text.contains("Uso de herramientas por rol")
+        text.contains("Uso de herramientas por agente")
             && text.contains("bee: 2 corrida(s)")
             && text.contains("muestra corta"),
         "{text}"
     );
+}
+
+/// A home that looks like the previous (TypeScript) hivecode left it: its HiveDB with the `providers` and
+/// `codeConfig` collections.
+fn previous_hivecode_home() -> tempfile::TempDir {
+    use hivedb_core::{HiveDB, PutOptions};
+    let home = tempfile::tempdir().unwrap();
+    let db = HiveDB::open(home.path().join("data/hivedb")).unwrap();
+    let put = |collection: &str, id: &str, doc: Value| {
+        db.col_put(collection, id, &doc, PutOptions::default())
+            .unwrap()
+    };
+    for (id, category, url) in [
+        ("deepseek", "llm", Some("https://api.deepseek.com/v1")),
+        ("mi-local", "llm", Some("http://127.0.0.1:11434/v1")),
+        ("codex", "llm", Some("https://api.openai.com/v1")),
+        ("groq", "llm", Some("https://api.groq.com/openai/v1")),
+        ("elevenlabs", "tts", None),
+    ] {
+        put(
+            "providers",
+            id,
+            json!({"id": id, "name": id, "category": category, "enabled": true, "active": id == "deepseek", "base_url": url}),
+        );
+    }
+    for (key, value) in [
+        ("default_provider", "deepseek"),
+        ("provider_model_deepseek", "deepseek-flash"),
+        ("provider_model_mi-local", "llama3"),
+        ("provider_model_codex", "gpt-5"),
+    ] {
+        put("codeConfig", key, json!({"key": key, "value": value}));
+    }
+    drop(db);
+    home
+}
+
+fn legacy_files(home: &Path) -> Vec<(String, Vec<u8>)> {
+    let dir = home.join("data/hivedb");
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| {
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                std::fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn run_in(home: &Path, args: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_hivecode"))
+        .args(args)
+        .env("HIVE_HOME", home)
+        .env("TMPDIR", home)
+        .env("HIVECODE_SECRETS_FILE", home.join("secrets.json"))
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn the_previous_hivecodes_settings_are_imported_once_from_a_copy_and_its_database_is_left_untouched()
+ {
+    let home = previous_hivecode_home();
+    let before = legacy_files(home.path());
+    assert!(!before.is_empty());
+
+    let (ok, out, err) = run_in(home.path(), &["provider", "list"]);
+    assert!(ok, "{err}");
+    assert!(
+        err.contains(
+            "Importé la configuración de la versión anterior: deepseek, mi-local (activo: deepseek)"
+        ),
+        "{err}"
+    );
+    assert!(
+        err.contains("codex (usa el login de ChatGPT")
+            && !err.contains("groq")
+            && !err.contains("elevenlabs"),
+        "{err}"
+    );
+    assert!(
+        out.contains("● deepseek")
+            && out.contains("mi-local")
+            && out.contains("deepseek-flash")
+            && !out.contains("codex"),
+        "{out}"
+    );
+
+    let config = std::fs::read_to_string(home.path().join("config.json")).unwrap();
+    assert!(
+        config.contains("\"preset\": \"deepseek\"")
+            && config.contains("http://127.0.0.1:11434/v1")
+            && config.contains("llama3"),
+        "{config}"
+    );
+    assert!(
+        !config.to_lowercase().contains("key\":") || !config.contains("sk-"),
+        "no key is written to config.json"
+    );
+    assert!(home.path().join("legacy-import.json").exists());
+    assert_eq!(
+        legacy_files(home.path()),
+        before,
+        "the old database must not change by a single byte"
+    );
+    assert!(
+        std::fs::read_dir(home.path()).unwrap().flatten().all(|e| !e
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".legacy-import-")),
+        "the scratch copy is deleted"
+    );
+
+    let (_, _, again) = run_in(home.path(), &["provider", "list"]);
+    assert!(!again.contains("Importé"), "once only: {again}");
+}
+
+#[test]
+fn import_legacy_keeps_what_is_already_configured_unless_forced() {
+    let home = previous_hivecode_home();
+    assert!(run_in(home.path(), &["provider", "list"]).0);
+    assert!(run_in(home.path(), &["provider", "use", "mi-local"]).0);
+
+    let (ok, out, err) = run_in(home.path(), &["provider", "import-legacy"]);
+    assert!(ok, "{err}");
+    assert!(
+        out.contains("se conservan") && out.contains("- groq: sin modelo configurado"),
+        "{out}"
+    );
+    assert!(
+        run_in(home.path(), &["provider", "list"])
+            .1
+            .contains("● mi-local"),
+        "the active one was kept"
+    );
+
+    assert!(run_in(home.path(), &["provider", "import-legacy", "--force"]).0);
+    assert!(
+        run_in(home.path(), &["provider", "list"])
+            .1
+            .contains("● deepseek"),
+        "--force restores the previous default"
+    );
+
+    let empty = tempfile::tempdir().unwrap();
+    let (ok, _, err) = run_in(empty.path(), &["provider", "import-legacy"]);
+    assert!(
+        !ok && err.contains("no hay datos de la versión anterior"),
+        "{err}"
+    );
+}
+
+#[test]
+fn nothing_is_imported_when_there_is_already_a_config_or_there_is_no_previous_data() {
+    let home = tempfile::tempdir().unwrap();
+    assert!(
+        run_in(home.path(), &["provider", "list"])
+            .1
+            .contains("Sin proveedores")
+    );
+    assert!(!home.path().join("legacy-import.json").exists());
+
+    let configured = previous_hivecode_home();
+    std::fs::write(configured.path().join("config.json"), r#"{"active":"propio","providers":{"propio":{"base_url":"http://127.0.0.1:1/v1","model":"m"}}}"#).unwrap();
+    let (_, out, err) = run_in(configured.path(), &["provider", "list"]);
+    assert!(
+        !err.contains("Importé") && out.contains("propio") && !out.contains("deepseek"),
+        "{err}{out}"
+    );
+}
+
+/// `hivecode` (the TUI) with a fake TUI and NO provider configured.
+async fn unconfigured_tui(home: &Path, steps: Value) -> Vec<Value> {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("fake_tui.py");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_tui.py"),
+        &script,
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (log, home, script2) = (dir.path().join("log.json"), home.to_owned(), script.clone());
+    let log2 = log.clone();
+    tokio::task::spawn_blocking(move || {
+        Command::new(env!("CARGO_BIN_EXE_hivecode"))
+            .env("HIVE_HOME", &home)
+            .env("TMPDIR", &home)
+            .env("HIVECODE_TUI_BIN", &script2)
+            .env("HIVECODE_SECRETS_FILE", home.join("secrets.json"))
+            .env("FAKE_TUI_STEPS", steps.to_string())
+            .env("FAKE_TUI_LOG", &log2)
+            .env_remove("HIVECODE_API_KEY")
+            .env_remove("HIVECODE_MODEL")
+            .env_remove("HIVECODE_BASE_URL")
+            .output()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    serde_json::from_str(&std::fs::read_to_string(&log).unwrap_or_else(|_| "[]".into())).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_tui_opens_the_provider_form_when_nothing_is_configured() {
+    let home = tempfile::tempdir().unwrap();
+    let received = unconfigured_tui(home.path(), json!([{"send": {"type": "ready"}}, {"until": "show_config_modal"}, {"send": {"type": "exit"}}])).await;
+    let modal = kinds(&received, "show_config_modal");
+    assert_eq!(modal.len(), 1, "{received:?}");
+    assert_eq!(modal[0]["command"], "provider_add");
+    let fields: Vec<&str> = modal[0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["key"].as_str().unwrap())
+        .collect();
+    assert!(
+        fields.contains(&"name") && fields.contains(&"model") && fields.contains(&"api_key"),
+        "{fields:?}"
+    );
+    // The TUI draws its welcome screen only while the history is empty: nothing may be written there.
+    assert!(
+        kinds(&received, "history_append").is_empty(),
+        "the welcome screen must stay: {received:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_tui_shows_what_the_previous_hivecode_had_and_does_not_ask_to_set_up_again() {
+    let home = previous_hivecode_home();
+    let before = legacy_files(home.path());
+    let received = unconfigured_tui(
+        home.path(),
+        json!([{"send": {"type": "ready"}}, {"until": "status", "where": {"running": false}}, {"send": {"type": "exit"}}]),
+    )
+    .await;
+    let status: Vec<String> = kinds(&received, "status")
+        .iter()
+        .map(|s| s["msg"].as_str().unwrap_or("").to_owned())
+        .collect();
+    assert!(
+        status.iter().any(|s| s.contains(
+            "configuración de la versión anterior importada (2 proveedores, activo: deepseek)"
+        )),
+        "{status:?}"
+    );
+    assert!(
+        kinds(&received, "history_append").is_empty(),
+        "the welcome screen must stay: {received:?}"
+    );
+    assert!(
+        kinds(&received, "show_config_modal").is_empty(),
+        "{received:?}"
+    );
+    let init = &kinds(&received, "init")[0];
+    assert_eq!(
+        (init["provider"].as_str(), init["model"].as_str()),
+        (Some("deepseek"), Some("deepseek-flash")),
+        "{init}"
+    );
+    assert_eq!(legacy_files(home.path()), before);
 }

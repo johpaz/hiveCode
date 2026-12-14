@@ -5,14 +5,8 @@
 //! versioned by name (`hivecode_*_v1`); a format change makes a `_v2`, never an in-place rewrite.
 //!
 //! - `runs`: one document per `hivecode run`, for `hivecode history`.
-//! - `findings`: scout reports that outlive the process, per project (see `hivecode-swarm`).
-//! - `delegations`: what a worker needs to be resumed (`task_revise` after a restart).
 //! - `patches`: what a run integrated into the project, so `hivecode rollback` can undo it.
 use hive_agent_core::sessions::SessionStore;
-use hivecode_swarm::{
-    findings::{Backend, Saved},
-    records::{Backend as RecordsBackend, SavedRecord},
-};
 use hivedb_core::{HiveDB, PutOptions, ScanOptions};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -25,9 +19,7 @@ pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
 const RUNS: &str = "hivecode_runs_v1";
-const FINDINGS: &str = "hivecode_findings_v1";
 const PATCHES: &str = "hivecode_patches_v1";
-const DELEGATIONS: &str = "hivecode_delegations_v1";
 /// A patch larger than this is not kept (the run is still recorded, just not undoable).
 pub const MAX_PATCH_BYTES: usize = 8 * 1024 * 1024;
 
@@ -48,7 +40,6 @@ pub struct RunDoc {
     pub project: String,
     pub objective: String,
     pub mode: String,
-    pub swarm: bool,
     pub started_ms: u64,
     pub finished_ms: u64,
     /// The harness status (`completed`, `failed`, `ready`, `waitinguser`) or `completed` for a plain run.
@@ -89,7 +80,7 @@ impl Store {
         })
     }
 
-    /// The SDK session store, to hand to hosts and the swarm.
+    /// The SDK session store, to hand to hosts and the explorers.
     pub fn sessions(&self) -> hivecode_host::Store {
         self.sessions.clone()
     }
@@ -157,116 +148,5 @@ impl Store {
         let mut run = self.run(run_id)?.ok_or("unknown run")?;
         run.rolled_back = true;
         self.record_run(&run)
-    }
-
-    /// The delegations of one lead session, for the swarm.
-    pub fn records_for(&self, lead_session: &str) -> Arc<dyn RecordsBackend> {
-        Arc::new(LeadRecords {
-            store: self.clone(),
-            lead: lead_session.to_owned(),
-        })
-    }
-
-    /// Scout reports for one project, as a backend for the swarm.
-    pub fn findings_for(&self, project: &str) -> Arc<dyn Backend> {
-        Arc::new(ProjectFindings {
-            store: self.clone(),
-            project: project.to_owned(),
-        })
-    }
-}
-
-/// FNV-1a: a stable id from a string (unlike `DefaultHasher`, it never changes between Rust versions).
-fn fnv(text: &str) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in text.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
-}
-
-#[derive(Serialize, Deserialize)]
-struct FindingDoc {
-    project: String,
-    worker: String,
-    key: String,
-    files: Vec<(String, Option<u64>, u64)>,
-    handoff: String,
-}
-
-struct ProjectFindings {
-    store: Store,
-    project: String,
-}
-impl Backend for ProjectFindings {
-    fn load(&self) -> Vec<Saved> {
-        let prefix = format!("{}:", fnv(&self.project));
-        let options = ScanOptions {
-            prefix: Some(prefix),
-            ..Default::default()
-        };
-        self.store
-            .db
-            .col_scan(FINDINGS, &options)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|e| serde_json::from_value::<FindingDoc>(e.doc).ok())
-            .map(|d| Saved {
-                worker: d.worker,
-                key: d.key,
-                files: d.files,
-                handoff: d.handoff,
-            })
-            .collect()
-    }
-    fn save(&self, report: &Saved) {
-        let id = format!(
-            "{}:{}",
-            fnv(&self.project),
-            fnv(&format!("{}\n{}", report.worker, report.key))
-        );
-        let doc = FindingDoc {
-            project: self.project.clone(),
-            worker: report.worker.clone(),
-            key: report.key.clone(),
-            files: report.files.clone(),
-            handoff: report.handoff.clone(),
-        };
-        // A report that cannot be saved is only not reused next time.
-        let _ = self.store.put(FINDINGS, &id, &doc);
-    }
-}
-
-struct LeadRecords {
-    store: Store,
-    lead: String,
-}
-impl RecordsBackend for LeadRecords {
-    fn load(&self) -> Vec<SavedRecord> {
-        let options = ScanOptions {
-            prefix: Some(format!("{}:", self.lead)),
-            ..Default::default()
-        };
-        let mut records: Vec<SavedRecord> = self
-            .store
-            .db
-            .col_scan(DELEGATIONS, &options)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|e| serde_json::from_value(e.doc).ok())
-            .collect();
-        // Their ids are D1, D2, ... D10: numeric order, so new ids continue the sequence.
-        records.sort_by_key(|r| {
-            r.id.trim_start_matches('D')
-                .parse::<u64>()
-                .unwrap_or(u64::MAX)
-        });
-        records
-    }
-    fn save(&self, record: &SavedRecord) {
-        let _ = self
-            .store
-            .put(DELEGATIONS, &format!("{}:{}", self.lead, record.id), record);
     }
 }

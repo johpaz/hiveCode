@@ -11,7 +11,11 @@ pub struct StyledLine {
 
 impl StyledLine {
     pub fn new(text: impl Into<String>, style: Style, indent: u16) -> Self {
-        Self { text: text.into(), style, indent }
+        Self {
+            text: text.into(),
+            style,
+            indent,
+        }
     }
 
     pub fn blank(style: Style) -> Self {
@@ -39,11 +43,17 @@ pub struct TableColumn {
 
 impl TableColumn {
     pub fn fixed(width: u16, align: Align) -> Self {
-        Self { width: ColumnWidth::Fixed(width), align }
+        Self {
+            width: ColumnWidth::Fixed(width),
+            align,
+        }
     }
 
     pub fn fill(align: Align) -> Self {
-        Self { width: ColumnWidth::Fill, align }
+        Self {
+            width: ColumnWidth::Fill,
+            align,
+        }
     }
 }
 
@@ -55,7 +65,10 @@ pub struct TableCell {
 
 impl TableCell {
     pub fn new(text: impl Into<String>, style: Style) -> Self {
-        Self { text: text.into(), style }
+        Self {
+            text: text.into(),
+            style,
+        }
     }
 }
 
@@ -107,7 +120,11 @@ pub fn push_wrapped_lines(
             .unwrap_or(hard_end);
         let text: String = chars[..split].iter().collect();
         lines.push(StyledLine::new(text.trim_end(), style, indent));
-        remaining = chars[split..].iter().collect::<String>().trim_start().to_string();
+        remaining = chars[split..]
+            .iter()
+            .collect::<String>()
+            .trim_start()
+            .to_string();
     }
 }
 
@@ -142,7 +159,12 @@ pub fn render_scrollbar(
     }
 }
 
-pub fn render_table(canvas: &mut Canvas, area: Rect, columns: &[TableColumn], rows: &[Vec<TableCell>]) {
+pub fn render_table(
+    canvas: &mut Canvas,
+    area: Rect,
+    columns: &[TableColumn],
+    rows: &[Vec<TableCell>],
+) {
     if area.w == 0 || area.h == 0 || columns.is_empty() {
         return;
     }
@@ -191,20 +213,25 @@ pub fn worker_color(name: &str) -> Color {
 fn resolve_column_widths(total_width: u16, columns: &[TableColumn]) -> Vec<u16> {
     let spacing = columns.len().saturating_sub(1) as u16;
     let available = total_width.saturating_sub(spacing);
-    let fixed: u16 = columns.iter()
+    let fixed: u16 = columns
+        .iter()
         .map(|c| match c.width {
             ColumnWidth::Fixed(width) => width,
             ColumnWidth::Fill => 0,
         })
         .sum();
-    let fill_count = columns.iter().filter(|c| c.width == ColumnWidth::Fill).count() as u16;
+    let fill_count = columns
+        .iter()
+        .filter(|c| c.width == ColumnWidth::Fill)
+        .count() as u16;
     let fill_width = if fill_count > 0 {
         available.saturating_sub(fixed) / fill_count
     } else {
         0
     };
 
-    columns.iter()
+    columns
+        .iter()
         .map(|c| match c.width {
             ColumnWidth::Fixed(width) => width.min(available),
             ColumnWidth::Fill => fill_width,
@@ -282,8 +309,14 @@ mod tests {
     fn the_thin_wrappers_delegate_to_the_canonical_tables() {
         // Both used to be independent hardcoded tables that had already drifted.
         use crate::term::PURPLE;
-        assert_eq!(agent_display_name("architecture"), crate::state::agent_display_name("architecture"));
-        assert_eq!(worker_color("architecture"), crate::ui::Theme::worker("architecture"));
+        assert_eq!(
+            agent_display_name("architecture"),
+            crate::state::agent_display_name("architecture")
+        );
+        assert_eq!(
+            worker_color("architecture"),
+            crate::ui::Theme::worker("architecture")
+        );
         assert_eq!(worker_color("architecture"), PURPLE);
     }
 }

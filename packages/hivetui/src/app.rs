@@ -1,16 +1,20 @@
-use std::io::{stdin, stdout, IsTerminal, Stdout, Write};
 use chrono::Local;
-use color_eyre::eyre::{bail, Result};
+use color_eyre::eyre::{Result, bail};
 use crossterm::{
     cursor::Hide,
     cursor::MoveTo,
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyEvent,
-            DisableBracketedPaste, EnableBracketedPaste},
+    event::{
+        DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, EventStream, KeyEvent,
+    },
     execute,
-    terminal::{self, disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{
+        self, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    },
 };
 use futures::StreamExt;
+use std::io::{IsTerminal, Stdout, Write, stdin, stdout};
 use tokio::io::{AsyncReadExt as _, BufReader};
 use tokio::time::{self, Duration};
 
@@ -28,12 +32,18 @@ use crate::{
 pub async fn run_headless() -> Result<()> {
     use std::env;
 
-    let w: u16 = env::var("HIVETUI_COLS").ok().and_then(|v| v.parse().ok()).unwrap_or(120);
-    let h: u16 = env::var("HIVETUI_ROWS").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+    let w: u16 = env::var("HIVETUI_COLS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(120);
+    let h: u16 = env::var("HIVETUI_ROWS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30);
 
-    let mut ipc_ch = ipc::connect().await.map_err(|e| {
-        color_eyre::eyre::eyre!("headless: IPC connect failed: {e}")
-    })?;
+    let mut ipc_ch = ipc::connect()
+        .await
+        .map_err(|e| color_eyre::eyre::eyre!("headless: IPC connect failed: {e}"))?;
 
     let _ = ipc_ch.tx.try_send(TuiMessage::Ready);
 
@@ -55,11 +65,14 @@ pub async fn run_headless() -> Result<()> {
         let tab = state.active_tab.slug();
         let mode = format!("{:?}", state.session.mode).to_lowercase();
         let running = state.running;
-        let row_json: Vec<String> = rows.iter().map(|r| {
-            // JSON-encode each row string manually (escape backslash and double-quote)
-            let escaped = r.replace('\\', "\\\\").replace('"', "\\\"");
-            format!("\"{escaped}\"")
-        }).collect();
+        let row_json: Vec<String> = rows
+            .iter()
+            .map(|r| {
+                // JSON-encode each row string manually (escape backslash and double-quote)
+                let escaped = r.replace('\\', "\\\\").replace('"', "\\\"");
+                format!("\"{escaped}\"")
+            })
+            .collect();
         let _ = writeln!(
             out,
             r#"{{"frame":{frame},"tab":"{tab}","mode":"{mode}","running":{running},"rows":[{}]}}"#,
@@ -91,8 +104,10 @@ pub async fn run_headless() -> Result<()> {
                 Ok(n) => {
                     // A chunk that splits a UTF-8 sequence is skipped; the rest
                     // arrives in a later read.
-                    if let Ok(text) = std::str::from_utf8(&chunk[..n]) {
-                        if stdin_tx.send(text.to_string()).is_err() { break; }
+                    if let Ok(text) = std::str::from_utf8(&chunk[..n])
+                        && stdin_tx.send(text.to_string()).is_err()
+                    {
+                        break;
                     }
                 }
             }
@@ -161,8 +176,6 @@ fn drain_keys(
     Ok(true)
 }
 
-
-
 /// Convierte "Enter añadió una entrada de usuario" en el `Submit` que espera Bun.
 ///
 /// Vive fuera del bucle TTY porque headless necesita exactamente lo mismo: allí
@@ -184,7 +197,9 @@ fn submit_typed_message(
     if last.role != Role::User {
         return;
     }
-    let _ = tx.try_send(TuiMessage::Submit { input: last.content.clone() });
+    let _ = tx.try_send(TuiMessage::Submit {
+        input: last.content.clone(),
+    });
     // tui-launcher nunca envía status{running:true} antes del resultado, así que
     // lo marcamos aquí para activar la live-activity de Focus y el routing
     // post-tarea.
@@ -252,7 +267,11 @@ fn next_key(buf: &str) -> Option<(KeyEvent, String)> {
                         _ => return None,
                     };
                     // ESC inicial + '[' + los chars de la secuencia.
-                    let modifiers = match seq.split(';').nth(1).and_then(|s| s.trim_end_matches(|c: char| c.is_ascii_alphabetic()).parse::<u8>().ok()) {
+                    let modifiers = match seq.split(';').nth(1).and_then(|s| {
+                        s.trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                            .parse::<u8>()
+                            .ok()
+                    }) {
                         Some(3) => KeyModifiers::ALT,
                         _ => KeyModifiers::NONE,
                     };
@@ -280,7 +299,12 @@ fn next_key(buf: &str) -> Option<(KeyEvent, String)> {
         c => (KeyCode::Char(c), KeyModifiers::NONE, 1),
     };
 
-    let key = KeyEvent { code, modifiers, kind: KeyEventKind::Press, state: KeyEventState::NONE };
+    let key = KeyEvent {
+        code,
+        modifiers,
+        kind: KeyEventKind::Press,
+        state: KeyEventState::NONE,
+    };
     Some((key, skip_n_chars(buf, consumed)))
 }
 
@@ -307,7 +331,7 @@ struct TermSignal {
 impl TermSignal {
     #[cfg(unix)]
     fn new() -> Self {
-        use tokio::signal::unix::{signal, SignalKind};
+        use tokio::signal::unix::{SignalKind, signal};
         let inner = signal(SignalKind::terminate())
             .unwrap_or_else(|_| signal(SignalKind::hangup()).expect("signal setup failed"));
         Self { inner }
@@ -334,7 +358,12 @@ pub async fn run() -> Result<()> {
         let (_, n) = tokio::sync::mpsc::channel(1);
         let (_, l) = tokio::sync::mpsc::channel(1);
         let (t, _) = tokio::sync::mpsc::channel(1);
-        ipc::IpcChannels { critical: c, normal: n, low: l, tx: t }
+        ipc::IpcChannels {
+            critical: c,
+            normal: n,
+            low: l,
+            tx: t,
+        }
     });
 
     // Avisar a Bun que la TUI está lista
@@ -530,7 +559,13 @@ fn install_panic_hook() {
     std::panic::set_hook(Box::new(move |panic_info| {
         let _ = disable_raw_mode();
         let mut stdout = stdout();
-        let _ = execute!(stdout, LeaveAlternateScreen, Show, DisableBracketedPaste, DisableMouseCapture);
+        let _ = execute!(
+            stdout,
+            LeaveAlternateScreen,
+            Show,
+            DisableBracketedPaste,
+            DisableMouseCapture
+        );
         previous(panic_info);
     }));
 }
@@ -548,7 +583,13 @@ impl TerminalSession {
         enable_raw_mode()?;
 
         let mut stdout = stdout();
-        execute!(stdout, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, Hide)?;
+        execute!(
+            stdout,
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableBracketedPaste,
+            Hide
+        )?;
         let (w, h) = terminal::size()?;
 
         Ok(Self {
@@ -566,7 +607,13 @@ impl TerminalSession {
             return Ok(());
         }
         disable_raw_mode()?;
-        execute!(self.stdout, LeaveAlternateScreen, Show, DisableBracketedPaste, DisableMouseCapture)?;
+        execute!(
+            self.stdout,
+            LeaveAlternateScreen,
+            Show,
+            DisableBracketedPaste,
+            DisableMouseCapture
+        )?;
         self.stdout.flush()?;
         self.suspended = true;
         Ok(())
@@ -579,7 +626,13 @@ impl TerminalSession {
             return Ok(());
         }
         enable_raw_mode()?;
-        execute!(self.stdout, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste, Hide)?;
+        execute!(
+            self.stdout,
+            EnterAlternateScreen,
+            EnableMouseCapture,
+            EnableBracketedPaste,
+            Hide
+        )?;
         let (w, h) = terminal::size()?;
         self.canvas.resize(w, h);
         self.suspended = false;
@@ -610,6 +663,12 @@ impl Drop for TerminalSession {
             return;
         }
         let _ = disable_raw_mode();
-        let _ = execute!(self.stdout, LeaveAlternateScreen, Show, DisableBracketedPaste, DisableMouseCapture);
+        let _ = execute!(
+            self.stdout,
+            LeaveAlternateScreen,
+            Show,
+            DisableBracketedPaste,
+            DisableMouseCapture
+        );
     }
 }

@@ -1,6 +1,6 @@
 use crate::{
     state::{AppState, ModalFieldKind, ModalState},
-    term::{Canvas, Rect, Style, AMBER, AMBER_DIM, CYAN, DIM, GREEN, SECONDARY},
+    term::{AMBER, AMBER_DIM, CYAN, Canvas, DIM, GREEN, Rect, SECONDARY, Style},
 };
 
 pub const MAX_VISIBLE_OPTIONS: usize = 6;
@@ -24,35 +24,64 @@ pub fn render(canvas: &mut Canvas, full_area: Rect, state: &AppState) {
     let modal_w = (full_area.w.saturating_sub(8)).min(70).max(40);
 
     // Altura dinámica según tipo de cada campo
-    let fields_h: u16 = modal.fields.iter()
+    let fields_h: u16 = modal
+        .fields
+        .iter()
         .map(|f| field_height(f.kind, f.options.as_ref().map(|o| o.len()).unwrap_or(0)))
         .sum();
     let modal_h = (fields_h + 4).min(full_area.h.saturating_sub(4));
     let modal_x = full_area.x + (full_area.w.saturating_sub(modal_w)) / 2;
     let modal_y = full_area.y + (full_area.h.saturating_sub(modal_h)) / 2;
 
-    let area = Rect { x: modal_x, y: modal_y, w: modal_w, h: modal_h };
+    let area = Rect {
+        x: modal_x,
+        y: modal_y,
+        w: modal_w,
+        h: modal_h,
+    };
 
     canvas.fill_rect(area, ' ', Style::new().fg(SECONDARY));
     canvas.draw_border(area, Style::new().fg(CYAN));
-    canvas.print_centered(area.x, area.y, area.w, &format!(" {} ", modal.title), Style::new().fg(CYAN).bold());
+    canvas.print_centered(
+        area.x,
+        area.y,
+        area.w,
+        &format!(" {} ", modal.title),
+        Style::new().fg(CYAN).bold(),
+    );
 
     let mut row_y = area.y + 1;
 
     // Keep the focused field visible when the form exceeds the terminal height.
     let available = modal_h.saturating_sub(3);
-    let focused = state.modal_focused.min(modal.fields.len().saturating_sub(1));
+    let focused = state
+        .modal_focused
+        .min(modal.fields.len().saturating_sub(1));
     let mut first = 0;
-    while first < focused && modal.fields[first..=focused].iter()
-        .map(|f| field_height(f.kind, f.options.as_ref().map(|o| o.len()).unwrap_or(0)))
-        .sum::<u16>() > available { first += 1; }
+    while first < focused
+        && modal.fields[first..=focused]
+            .iter()
+            .map(|f| field_height(f.kind, f.options.as_ref().map(|o| o.len()).unwrap_or(0)))
+            .sum::<u16>()
+            > available
+    {
+        first += 1;
+    }
     for (i, field) in modal.fields.iter().enumerate().skip(first) {
         if row_y + 1 >= area.bottom() {
             break;
         }
         let focused = state.modal_focused == i;
-        let label_style = if focused { Style::new().fg(AMBER).bold() } else { Style::new().fg(SECONDARY) };
-        let border_style = if focused { Style::new().fg(AMBER) } else { Style::new().fg(DIM) };
+        let label_style = if focused {
+            Style::new().fg(AMBER).bold()
+        } else {
+            Style::new().fg(SECONDARY)
+        };
+        let border_style = if focused {
+            Style::new().fg(AMBER)
+        } else {
+            Style::new().fg(DIM)
+        };
         let field_w = modal_w.saturating_sub(4);
         let field_x = area.x + 2;
 
@@ -71,9 +100,13 @@ pub fn render(canvas: &mut Canvas, full_area: Rect, state: &AppState) {
                 let visible = opts.len().min(MAX_VISIBLE_OPTIONS);
 
                 for v in 0..visible {
-                    if row_y >= area.bottom().saturating_sub(1) { break; }
+                    if row_y >= area.bottom().saturating_sub(1) {
+                        break;
+                    }
                     let opt_idx = scroll + v;
-                    if opt_idx >= opts.len() { break; }
+                    if opt_idx >= opts.len() {
+                        break;
+                    }
 
                     let is_sel = opt_idx == sel_idx;
                     let (prefix, text_style) = if is_sel && focused {
@@ -127,7 +160,8 @@ pub fn render(canvas: &mut Canvas, full_area: Rect, state: &AppState) {
                     let shown = &value[start_byte..];
                     canvas.print(field_x, row_y, shown, Style::new().fg(GREEN));
                     if focused {
-                        let cx = (field_x + shown.chars().count() as u16).min(field_x + field_w - 1);
+                        let cx =
+                            (field_x + shown.chars().count() as u16).min(field_x + field_w - 1);
                         canvas.print(cx, row_y, "▌", Style::new().fg(AMBER));
                     }
                     row_y += 1;
@@ -137,7 +171,9 @@ pub fn render(canvas: &mut Canvas, full_area: Rect, state: &AppState) {
     }
 
     // Hint según campo enfocado
-    let has_select = modal.fields.get(state.modal_focused)
+    let has_select = modal
+        .fields
+        .get(state.modal_focused)
         .map(|f| f.kind == ModalFieldKind::Select)
         .unwrap_or(false);
     let hint = if has_select {

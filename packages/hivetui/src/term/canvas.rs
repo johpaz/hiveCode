@@ -1,13 +1,11 @@
 use std::io::Write;
 
-use unicode_width::UnicodeWidthChar;
 use crossterm::{
     cursor::MoveTo,
     queue,
-    style::{
-        Attribute, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor,
-    },
+    style::{Attribute, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor},
 };
+use unicode_width::UnicodeWidthChar;
 
 use super::{cell::Cell, rect::Rect, style::Style};
 
@@ -68,10 +66,10 @@ impl Canvas {
     }
 
     pub fn put(&mut self, x: u16, y: u16, cell: Cell) {
-        if let Some(clip) = self.clip {
-            if !clip.contains(x, y) {
-                return;
-            }
+        if let Some(clip) = self.clip
+            && !clip.contains(x, y)
+        {
+            return;
         }
         if x < self.w && y < self.h {
             self.back[y as usize * self.w as usize + x as usize] = cell;
@@ -92,10 +90,10 @@ impl Canvas {
                 // Un fondo sin definir deja pasar el del panel: si no, el texto
                 // se pinta como un bloque resaltado sobre el fondo.
                 let mut style = style;
-                if style.bg == crossterm::style::Color::Reset {
-                    if let Some(under) = self.cell_at(cx, y) {
-                        style.bg = under.style.bg;
-                    }
+                if style.bg == crossterm::style::Color::Reset
+                    && let Some(under) = self.cell_at(cx, y)
+                {
+                    style.bg = under.style.bg;
                 }
                 self.put(cx, y, Cell::new(ch, style));
                 // Mark right-half of wide chars as placeholder so flush never overwrites them
@@ -189,7 +187,7 @@ impl Canvas {
     /// history does not drag along whatever the pane beside it shows on the same rows.
     pub fn pane_columns(&self, x: u16, y: u16, min_x: u16, max_x: u16) -> (u16, u16) {
         const BORDER: [char; 3] = ['│', '┃', '║'];
-        let is_border = |cx: u16| self.cell_at(cx, y).map_or(false, |c| BORDER.contains(&c.ch));
+        let is_border = |cx: u16| self.cell_at(cx, y).is_some_and(|c| BORDER.contains(&c.ch));
         let mut left = min_x;
         for cx in (min_x..=x.min(max_x)).rev() {
             if is_border(cx) {
@@ -216,7 +214,9 @@ impl Canvas {
         };
         let mut lines = Vec::new();
         for y in start_y..=end_y {
-            if y >= self.h { break; }
+            if y >= self.h {
+                break;
+            }
             let row_start = if y == start_y { start_x } else { 0 };
             let row_end = if y == end_y {
                 end_x.min(self.w.saturating_sub(1))

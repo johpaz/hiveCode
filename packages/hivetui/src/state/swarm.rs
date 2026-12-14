@@ -166,10 +166,10 @@ impl SwarmState {
         call.settled = true;
         call.ok = Some(ok);
         call.duration_ms = Some(duration_ms);
-        if let Some(last) = self.last_tool.get_mut(&call.agent) {
-            if last.call_id == call.call_id {
-                *last = call.clone();
-            }
+        if let Some(last) = self.last_tool.get_mut(&call.agent)
+            && last.call_id == call.call_id
+        {
+            *last = call.clone();
         }
         self.push_history(call);
         true
@@ -186,10 +186,11 @@ impl SwarmState {
     /// Marca un agente como en espera. Repetir el mismo motivo no crea entradas
     /// nuevas: la UI solo necesita "este agente espera por esto", no un log.
     pub fn set_waiting(&mut self, waiting: WaitingAgent) {
-        if let Some(existing) = self.waiting.get(&waiting.agent) {
-            if existing.reason == waiting.reason && existing.waiting_for == waiting.waiting_for {
-                return;
-            }
+        if let Some(existing) = self.waiting.get(&waiting.agent)
+            && existing.reason == waiting.reason
+            && existing.waiting_for == waiting.waiting_for
+        {
+            return;
         }
         self.waiting.insert(waiting.agent.clone(), waiting);
     }
@@ -214,10 +215,10 @@ impl SwarmState {
             if let Some(mut call) = self.in_flight.remove(&id) {
                 call.settled = true;
                 call.ok = Some(ok);
-                if let Some(last) = self.last_tool.get_mut(agent) {
-                    if last.call_id == call.call_id {
-                        *last = call.clone();
-                    }
+                if let Some(last) = self.last_tool.get_mut(agent)
+                    && last.call_id == call.call_id
+                {
+                    *last = call.clone();
                 }
                 self.push_history(call);
             }
@@ -239,7 +240,10 @@ impl SwarmState {
 
     /// Llamadas en vuelo de un agente.
     pub fn calls_for(&self, agent: &str) -> Vec<&ToolCall> {
-        self.in_flight.values().filter(|c| c.agent == agent).collect()
+        self.in_flight
+            .values()
+            .filter(|c| c.agent == agent)
+            .collect()
     }
 }
 
@@ -285,7 +289,11 @@ mod tests {
         swarm.settle_call("c1", true, 10);
 
         assert!(!swarm.settle_call("perdido", true, 20));
-        assert_eq!(swarm.history.len(), 1, "no se fabrica una duración inexistente");
+        assert_eq!(
+            swarm.history.len(),
+            1,
+            "no se fabrica una duración inexistente"
+        );
     }
 
     #[test]
@@ -314,7 +322,10 @@ mod tests {
         assert_eq!(swarm.waiting.len(), 1);
 
         // Un motivo distinto sí reemplaza: la causa cambió.
-        swarm.set_waiting(WaitingAgent { reason: "subagente".to_string(), ..w });
+        swarm.set_waiting(WaitingAgent {
+            reason: "subagente".to_string(),
+            ..w
+        });
         assert_eq!(swarm.waiting.len(), 1);
         assert_eq!(swarm.waiting["topo"].reason_label(), "esperando subagente");
     }
@@ -349,7 +360,10 @@ mod tests {
 
     #[test]
     fn history_is_capped() {
-        let mut swarm = SwarmState { history_capacity: 3, ..SwarmState::default() };
+        let mut swarm = SwarmState {
+            history_capacity: 3,
+            ..SwarmState::default()
+        };
         for i in 0..10 {
             swarm.start_call(call(&format!("c{i}"), "topo", "fs_read", i));
             swarm.settle_call(&format!("c{i}"), true, 1);

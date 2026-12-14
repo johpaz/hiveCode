@@ -1,8 +1,8 @@
 use crate::{
     state::{AppState, HarnessHealth},
     term::{
-        Canvas, Cell, Color, Rect, Style, AMBER, AMBER_BRIGHT, AMBER_DIM, BG_MAIN, BG_PANEL,
-        BLUE, DIM, GREEN, RED, SECONDARY, WHITE, YELLOW,
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_MAIN, BG_PANEL, BLUE, Canvas, Cell, Color, DIM, GREEN,
+        RED, Rect, SECONDARY, Style, WHITE, YELLOW,
     },
     ui::text::{cell_width, ellipsize_cells, truncate_cells},
 };
@@ -16,11 +16,23 @@ use crate::{
 //   0 = transparente
 
 const BEE_COLS: u16 = 13;
-const PX: u16 = 2;  // cada pixel = 2 chars → ancho total 13×2 = 26
+const PX: u16 = 2; // cada pixel = 2 chars → ancho total 13×2 = 26
 
-const BEE_BODY:   Color = Color::Rgb { r: 198, g: 138, b: 18  };
-const BEE_STRIPE: Color = Color::Rgb { r: 107, g: 69,  b: 6   };
-const BEE_WING:   Color = Color::Rgb { r: 31,  g: 110, b: 120 };
+const BEE_BODY: Color = Color::Rgb {
+    r: 198,
+    g: 138,
+    b: 18,
+};
+const BEE_STRIPE: Color = Color::Rgb {
+    r: 107,
+    g: 69,
+    b: 6,
+};
+const BEE_WING: Color = Color::Rgb {
+    r: 31,
+    g: 110,
+    b: 120,
+};
 
 // Grid estático — frame único, sin aleteo (igual que el diseño)
 const BEE_GRID: [[u8; 13]; 7] = [
@@ -57,11 +69,7 @@ fn draw_bee(canvas: &mut Canvas, x: u16, y: u16, slow_tick: u16) {
     //    \     /
     //     \   /
     //    ( o o )
-    let antenna_lines = [
-        "  \\       /  ",
-        "   \\     /   ",
-        "    \\   /    ",
-    ];
+    let antenna_lines = ["  \\       /  ", "   \\     /   ", "    \\   /    "];
     for (i, line) in antenna_lines.iter().enumerate() {
         let ax = x + (total_w.saturating_sub(line.chars().count() as u16)) / 2;
         canvas.print(ax, bee_y + i as u16, line, Style::new().fg(DIM));
@@ -72,10 +80,10 @@ fn draw_bee(canvas: &mut Canvas, x: u16, y: u16, slow_tick: u16) {
     let face_x = x + (total_w.saturating_sub(face.chars().count() as u16)) / 2;
     let face_y = bee_y + 3;
     let paren_style = Style::new().fg(BEE_BODY);
-    let eyes_style  = Style::new().fg(WHITE).bold();
-    canvas.print(face_x,                   face_y, "(", paren_style);
-    canvas.print(face_x + 1,              face_y, " o o ", eyes_style);
-    canvas.print(face_x + 6,              face_y, ")", paren_style);
+    let eyes_style = Style::new().fg(WHITE).bold();
+    canvas.print(face_x, face_y, "(", paren_style);
+    canvas.print(face_x + 1, face_y, " o o ", eyes_style);
+    canvas.print(face_x + 6, face_y, ")", paren_style);
 
     // Pixel grid (debajo de 3 antenas + 1 cara)
     let grid_y = bee_y + 4;
@@ -94,7 +102,12 @@ fn draw_bee(canvas: &mut Canvas, x: u16, y: u16, slow_tick: u16) {
     // Stinger (▼ ▼ ▼) centrado bajo el grid
     let sting = "▼ ▼ ▼";
     let sting_x = x + (total_w.saturating_sub(sting.chars().count() as u16)) / 2;
-    canvas.print(sting_x, grid_y + 7, sting, Style::new().fg(AMBER_BRIGHT).bold());
+    canvas.print(
+        sting_x,
+        grid_y + 7,
+        sting,
+        Style::new().fg(AMBER_BRIGHT).bold(),
+    );
 }
 
 // ── Panel derecho — fiel al diseño ───────────────────────────────────────────
@@ -107,13 +120,23 @@ fn draw_right_base(canvas: &mut Canvas, x: u16, y: u16, _w: u16, version: &str) 
     canvas.print(x + 10, row, &format!("v{version}"), Style::new().fg(DIM));
     row += 1;
 
-    canvas.print(x, row, "Gateway local-first de agentes de código", Style::new().fg(WHITE));
+    canvas.print(
+        x,
+        row,
+        "Gateway local-first de agentes de código",
+        Style::new().fg(WHITE),
+    );
     row += 1;
 
     canvas.print(x, row, "local-first", Style::new().fg(SECONDARY));
     canvas.print(x + 11, row, " · ", Style::new().fg(DIM));
-    canvas.print(x + 14, row, "bun", Style::new().fg(WHITE));
-    canvas.print(x + 17, row, " · HiveDB · blackboard", Style::new().fg(SECONDARY));
+    canvas.print(x + 14, row, "rust", Style::new().fg(WHITE));
+    canvas.print(
+        x + 18,
+        row,
+        " · HiveDB · blackboard",
+        Style::new().fg(SECONDARY),
+    );
     row += 1;
 
     canvas.print(x, row, "@johpaz", Style::new().fg(SECONDARY));
@@ -141,9 +164,13 @@ fn draw_boot_lines(canvas: &mut Canvas, x: u16, y: u16, w: u16, state: &AppState
     let mut row = y;
 
     let worker_count = state.workers.workers.len();
-    let has_session  = !state.session.session_id.is_empty();
-    let provider     = state.session.coordinator_provider();
-    let provider_label = if provider.trim().is_empty() { "sin provider" } else { provider };
+    let has_session = !state.session.session_id.is_empty();
+    let provider = state.session.coordinator_provider();
+    let provider_label = if provider.trim().is_empty() {
+        "sin provider"
+    } else {
+        provider
+    };
     let model_label = if state.session.coordinator_model().trim().is_empty() {
         "modelo pendiente"
     } else {
@@ -158,7 +185,10 @@ fn draw_boot_lines(canvas: &mut Canvas, x: u16, y: u16, w: u16, state: &AppState
     };
     let db_txt = if has_session {
         // The tail, not the head — see `short_session_id`.
-        format!("HiveDB · sesión {}", short_session_id(&state.session.session_id))
+        format!(
+            "HiveDB · sesión {}",
+            short_session_id(&state.session.session_id)
+        )
     } else {
         "HiveDB · blackboard".to_string()
     };
@@ -175,27 +205,55 @@ fn draw_boot_lines(canvas: &mut Canvas, x: u16, y: u16, w: u16, state: &AppState
     let ipc_txt = state.harness.event_label();
 
     let lines: &[(&str, String, bool, bool)] = &[
-        ("load ", load_txt,      false, worker_count > 0),
-        ("db   ", db_txt,        false, has_session),
-        ("mode ", mode_txt,      false, !provider.trim().is_empty()),
-        ("task ", task_txt,      false, state.harness.active_task_id.is_some()),
-        ("work ", workspace_txt, false, state.harness.active_workspace_status.is_some()),
-        ("agent", activity_txt,  false, state.harness.last_agent.is_some()),
-        ("ipc  ", ipc_txt,       true,  state.harness.event_count > 0),
+        ("load ", load_txt, false, worker_count > 0),
+        ("db   ", db_txt, false, has_session),
+        ("mode ", mode_txt, false, !provider.trim().is_empty()),
+        (
+            "task ",
+            task_txt,
+            false,
+            state.harness.active_task_id.is_some(),
+        ),
+        (
+            "work ",
+            workspace_txt,
+            false,
+            state.harness.active_workspace_status.is_some(),
+        ),
+        (
+            "agent",
+            activity_txt,
+            false,
+            state.harness.last_agent.is_some(),
+        ),
+        ("ipc  ", ipc_txt, true, state.harness.event_count > 0),
     ];
 
     for (tag, text, is_last, ok) in lines {
         let bracket_tag = format!("[{tag}]");
-        let tag_style = if *ok { Style::new().fg(AMBER) } else { Style::new().fg(DIM) };
+        let tag_style = if *ok {
+            Style::new().fg(AMBER)
+        } else {
+            Style::new().fg(DIM)
+        };
         canvas.print(x, row, &bracket_tag, tag_style);
         let tag_w = bracket_tag.chars().count() as u16;
         let msg_x = x + tag_w + 1;
         let max_msg = w.saturating_sub(tag_w + 1 + 4) as usize;
         let shown = ellipsize_cells(text, max_msg);
-        let msg_style = if *ok { Style::new().fg(SECONDARY) } else { Style::new().fg(DIM) };
+        let msg_style = if *ok {
+            Style::new().fg(SECONDARY)
+        } else {
+            Style::new().fg(DIM)
+        };
         canvas.print(msg_x, row, &shown, msg_style);
         if *is_last {
-            canvas.print(msg_x + shown.chars().count() as u16 + 1, row, "▌", Style::new().fg(AMBER_BRIGHT));
+            canvas.print(
+                msg_x + shown.chars().count() as u16 + 1,
+                row,
+                "▌",
+                Style::new().fg(AMBER_BRIGHT),
+            );
         } else if *ok {
             let ok_x = (x + w).saturating_sub(3);
             canvas.print(ok_x, row, "OK", Style::new().fg(GREEN).bold());
@@ -214,8 +272,8 @@ fn draw_hints(canvas: &mut Canvas, x: u16, y: u16, w: u16) -> u16 {
     row += 2;
 
     let hints: &[(&str, &str)] = &[
-        ("enter",                    " entrar al workspace"),
-        ("/provider add",            " configurar IA"),
+        ("enter", " entrar al workspace"),
+        ("/provider add", " configurar IA"),
         ("/layout plan|code|review", " cambiar vista"),
     ];
 
@@ -241,9 +299,19 @@ fn draw_right_with_provider(canvas: &mut Canvas, x: u16, y: u16, w: u16, state: 
 fn draw_right_no_provider(canvas: &mut Canvas, x: u16, y: u16, w: u16, state: &AppState) -> u16 {
     let mut row = draw_right_base(canvas, x, y, w, &state.session.version);
 
-    canvas.print(x, row, "⚠  Sin provider de IA configurado", Style::new().fg(YELLOW).bold());
+    canvas.print(
+        x,
+        row,
+        "⚠  Sin provider de IA configurado",
+        Style::new().fg(YELLOW).bold(),
+    );
     row += 1;
-    canvas.print(x, row, "   Configura un provider para activar el gateway.", Style::new().fg(SECONDARY));
+    canvas.print(
+        x,
+        row,
+        "   Configura un provider para activar el gateway.",
+        Style::new().fg(SECONDARY),
+    );
     row += 2;
 
     draw_section_rule(canvas, x, row, w, "SETUP");
@@ -251,16 +319,36 @@ fn draw_right_no_provider(canvas: &mut Canvas, x: u16, y: u16, w: u16, state: &A
     row += 1;
     // F2 abre el hub: es el camino corto, con la clave en el mismo sitio.
     canvas.print(x, row, "  F2", Style::new().fg(AMBER_BRIGHT).bold());
-    canvas.print(x + 15, row, "  elegir provider e introducir su API key", Style::new().fg(DIM));
+    canvas.print(
+        x + 15,
+        row,
+        "  elegir provider e introducir su API key",
+        Style::new().fg(DIM),
+    );
     row += 1;
     canvas.print(x, row, "  /provider add", Style::new().fg(AMBER));
-    canvas.print(x + 16, row, "  dar de alta un provider nuevo", Style::new().fg(DIM));
+    canvas.print(
+        x + 16,
+        row,
+        "  dar de alta un provider nuevo",
+        Style::new().fg(DIM),
+    );
     row += 1;
     canvas.print(x, row, "  /provider list", Style::new().fg(AMBER));
-    canvas.print(x + 16, row, "  ver providers y su modelo activo", Style::new().fg(DIM));
+    canvas.print(
+        x + 16,
+        row,
+        "  ver providers y su modelo activo",
+        Style::new().fg(DIM),
+    );
     row += 2;
 
-    canvas.print(x, row, "Escribe el comando y pulsa Enter", Style::new().fg(SECONDARY));
+    canvas.print(
+        x,
+        row,
+        "Escribe el comando y pulsa Enter",
+        Style::new().fg(SECONDARY),
+    );
     row += 2;
 
     draw_boot_lines(canvas, x, row, w, state)
@@ -277,7 +365,12 @@ fn draw_section_rule(canvas: &mut Canvas, x: u16, y: u16, w: u16, label: &str) {
     let line_w = w.saturating_sub(prefix_w + 2) as usize;
     canvas.print(x, y, &prefix, Style::new().fg(AMBER).bold());
     if line_w > 0 {
-        canvas.print(x + prefix_w, y, &"─".repeat(line_w), Style::new().fg(AMBER_DIM));
+        canvas.print(
+            x + prefix_w,
+            y,
+            &"─".repeat(line_w),
+            Style::new().fg(AMBER_DIM),
+        );
     }
 }
 
@@ -286,10 +379,19 @@ fn draw_top_chrome(canvas: &mut Canvas, area: Rect, state: &AppState) {
         return;
     }
     let chrome_h = area.h.min(2);
-    canvas.fill_rect(Rect::new(area.x, area.y, area.w, chrome_h), ' ', Style::new().bg(BG_PANEL));
+    canvas.fill_rect(
+        Rect::new(area.x, area.y, area.w, chrome_h),
+        ' ',
+        Style::new().bg(BG_PANEL),
+    );
 
     let title = "⬡ hiveCode";
-    canvas.print(area.x + 2, area.y, title, Style::new().fg(AMBER_BRIGHT).bg(BG_PANEL).bold());
+    canvas.print(
+        area.x + 2,
+        area.y,
+        title,
+        Style::new().fg(AMBER_BRIGHT).bg(BG_PANEL).bold(),
+    );
 
     let mut x = area.x + 2 + cell_width(title) as u16 + 3;
     let mode = format!("{} mode", state.session.mode.label());
@@ -304,7 +406,11 @@ fn draw_top_chrome(canvas: &mut Canvas, area: Rect, state: &AppState) {
     } else if state.session.coordinator_model().is_empty() {
         state.session.coordinator_provider().to_string()
     } else {
-        format!("{} · {}", state.session.coordinator_provider(), state.session.coordinator_model())
+        format!(
+            "{} · {}",
+            state.session.coordinator_provider(),
+            state.session.coordinator_model()
+        )
     };
     let right = truncate_cells(&right, area.w.saturating_sub(44) as usize);
     let right_x = area.right().saturating_sub(cell_width(&right) as u16 + 2);
@@ -313,7 +419,12 @@ fn draw_top_chrome(canvas: &mut Canvas, area: Rect, state: &AppState) {
     }
 
     if chrome_h > 1 {
-        canvas.print(area.x, area.y + 1, &"─".repeat(area.w as usize), Style::new().fg(AMBER_DIM).bg(BG_PANEL));
+        canvas.print(
+            area.x,
+            area.y + 1,
+            &"─".repeat(area.w as usize),
+            Style::new().fg(AMBER_DIM).bg(BG_PANEL),
+        );
     }
 }
 
@@ -322,11 +433,22 @@ fn draw_footer_prompt(canvas: &mut Canvas, area: Rect, state: &AppState) {
         return;
     }
     let y = area.bottom().saturating_sub(1);
-    canvas.fill_rect(Rect::new(area.x, y, area.w, 1), ' ', Style::new().bg(BG_PANEL));
+    canvas.fill_rect(
+        Rect::new(area.x, y, area.w, 1),
+        ' ',
+        Style::new().bg(BG_PANEL),
+    );
 
-    let health = state.harness.health_label(state.session.coordinator_provider(), state.running);
+    let health = state
+        .harness
+        .health_label(state.session.coordinator_provider(), state.running);
     let left = format!("⬡ {health}");
-    canvas.print(area.x + 2, y, &left, Style::new().fg(status_color(state)).bg(BG_PANEL).bold());
+    canvas.print(
+        area.x + 2,
+        y,
+        &left,
+        Style::new().fg(status_color(state)).bg(BG_PANEL).bold(),
+    );
 
     let prompt = "Enter iniciar · /welcome volver · 1-5 cambiar pestaña · Esc cerrar";
     let prompt = truncate_cells(prompt, area.w.saturating_sub(28) as usize);
@@ -337,7 +459,10 @@ fn draw_footer_prompt(canvas: &mut Canvas, area: Rect, state: &AppState) {
 }
 
 fn status_color(state: &AppState) -> Color {
-    match state.harness.health(state.session.coordinator_provider(), state.running) {
+    match state
+        .harness
+        .health(state.session.coordinator_provider(), state.running)
+    {
         HarnessHealth::MissingProvider => YELLOW,
         HarnessHealth::Starting => AMBER,
         HarnessHealth::Running => BLUE,
@@ -360,11 +485,34 @@ fn draw_left_identity(canvas: &mut Canvas, area: Rect, state: &AppState) {
         draw_bee(canvas, bee_x, bee_y, state.slow_tick);
 
         let mut row = (bee_y + bee_h + 1).min(area.bottom().saturating_sub(4));
-        draw_centered(canvas, area.x, row, area.w, "AGENT GATEWAY", Style::new().fg(AMBER).bold());
+        draw_centered(
+            canvas,
+            area.x,
+            row,
+            area.w,
+            "AGENT GATEWAY",
+            Style::new().fg(AMBER).bold(),
+        );
         row += 1;
-        draw_centered(canvas, area.x, row, area.w, "plan · approval · auto", Style::new().fg(SECONDARY));
+        draw_centered(
+            canvas,
+            area.x,
+            row,
+            area.w,
+            "plan · approval · auto",
+            Style::new().fg(SECONDARY),
+        );
         row += 2;
-        draw_centered(canvas, area.x, row, area.w, state.harness.health_label(state.session.coordinator_provider(), state.running), Style::new().fg(status_color(state)).bold());
+        draw_centered(
+            canvas,
+            area.x,
+            row,
+            area.w,
+            state
+                .harness
+                .health_label(state.session.coordinator_provider(), state.running),
+            Style::new().fg(status_color(state)).bold(),
+        );
     }
 }
 
@@ -390,9 +538,25 @@ fn draw_compact(canvas: &mut Canvas, area: Rect, state: &AppState) {
     }
 
     let mut row = area.y + 15.min(area.h.saturating_sub(1));
-    draw_centered(canvas, area.x, row, area.w, "hiveCode", Style::new().fg(AMBER_BRIGHT).bold());
+    draw_centered(
+        canvas,
+        area.x,
+        row,
+        area.w,
+        "hiveCode",
+        Style::new().fg(AMBER_BRIGHT).bold(),
+    );
     row += 1;
-    draw_centered(canvas, area.x, row, area.w, state.harness.health_label(state.session.coordinator_provider(), state.running), Style::new().fg(status_color(state)).bold());
+    draw_centered(
+        canvas,
+        area.x,
+        row,
+        area.w,
+        state
+            .harness
+            .health_label(state.session.coordinator_provider(), state.running),
+        Style::new().fg(status_color(state)).bold(),
+    );
     row += 2;
 
     let x = area.x + 2;
@@ -433,7 +597,11 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let right_y = content.y + content.h.saturating_sub(24) / 2;
 
     canvas.with_clip(content, |canvas| {
-        draw_left_identity(canvas, Rect::new(content.x, content.y, left_w, content.h), state);
+        draw_left_identity(
+            canvas,
+            Rect::new(content.x, content.y, left_w, content.h),
+            state,
+        );
         draw_vertical_rule(canvas, divider_x, content.y, content.h);
 
         if state.session.coordinator_provider().is_empty() {

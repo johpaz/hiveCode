@@ -13,11 +13,11 @@ pub struct DiffFile {
 /// diff recibido para poder alternar entre ellos en la pestaña Código.
 #[derive(Debug, Default)]
 pub struct DiffState {
-    pub path:   String,
+    pub path: String,
     pub branch: String,
     pub stats_added: u32,
     pub stats_removed: u32,
-    pub lines:  Vec<DiffLine>,
+    pub lines: Vec<DiffLine>,
     pub scroll: usize,
     pub files: Vec<DiffFile>,
 }
@@ -43,7 +43,9 @@ impl DiffState {
 
     /// Mueve la vista activa `delta` archivos (sin dar la vuelta).
     pub fn select_relative(&mut self, delta: isize) {
-        let Some(idx) = self.active_index() else { return };
+        let Some(idx) = self.active_index() else {
+            return;
+        };
         let next = (idx as isize + delta).clamp(0, self.files.len() as isize - 1) as usize;
         if next == idx {
             return;
@@ -63,7 +65,11 @@ mod tests {
     use super::*;
 
     fn file(path: &str, added: u32) -> DiffFile {
-        DiffFile { path: path.into(), stats_added: added, ..Default::default() }
+        DiffFile {
+            path: path.into(),
+            stats_added: added,
+            ..Default::default()
+        }
     }
 
     #[test]

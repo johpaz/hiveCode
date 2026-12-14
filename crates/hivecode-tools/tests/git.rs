@@ -488,3 +488,15 @@ mod adr_tools {
         );
     }
 }
+
+#[test]
+fn asking_for_the_state_of_the_tree_again_is_not_a_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let tools = GitTools::new(dir.path());
+    let repeatable: Vec<String> = ToolSet::definitions(&tools)
+        .into_iter()
+        .filter(|t| t.allow_repeated_results)
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(repeatable, ["git_status", "git_diff", "git_log"]);
+}

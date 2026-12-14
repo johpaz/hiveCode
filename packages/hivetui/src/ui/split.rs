@@ -1,6 +1,6 @@
 use crate::{
-    term::{Canvas, Rect, Style, AMBER_DIM},
-    ui::layout::{split_rects, Axis, Constraint},
+    term::{AMBER_DIM, Canvas, Rect, Style},
+    ui::layout::{Axis, Constraint, split_rects},
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]

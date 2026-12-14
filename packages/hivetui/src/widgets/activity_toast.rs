@@ -1,6 +1,6 @@
 use crate::{
     state::AppState,
-    term::{Canvas, Rect, Style, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, DIM},
+    term::{AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, Canvas, DIM, Rect, Style},
     ui::text::truncate_cells,
 };
 
@@ -39,7 +39,7 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
     // Separador superior sutil
     if area.h >= 2 {
-        let line: String = std::iter::repeat('─').take(area.w as usize).collect();
+        let line: String = std::iter::repeat_n('─', area.w as usize).collect();
         canvas.print(area.x, area.y, &line, Style::new().fg(AMBER_DIM));
     }
 
@@ -66,19 +66,31 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
     let avail = area.w.saturating_sub(4) as usize;
     let shown = truncate_cells(&label, avail);
-    canvas.print(area.x + 2, content_y, &shown, Style::new().fg(AMBER_BRIGHT).bg(BG_ELEVATED));
+    canvas.print(
+        area.x + 2,
+        content_y,
+        &shown,
+        Style::new().fg(AMBER_BRIGHT).bg(BG_ELEVATED),
+    );
 
     // Indicador de plan si hay uno activo
     if let Some(plan) = state.plan.current.as_ref() {
         let total = plan.phases.len();
-        let done = plan.phases.iter().filter(|p| {
-            matches!(p.status.as_str(), "done" | "completed" | "approved")
-        }).count();
+        let done = plan
+            .phases
+            .iter()
+            .filter(|p| matches!(p.status.as_str(), "done" | "completed" | "approved"))
+            .count();
         if total > 0 && area.w > 50 {
             let progress = format!("[{}/{}]", done, total);
             let px = area.right().saturating_sub(progress.len() as u16 + 2);
             if px > area.x + 4 + shown.len() as u16 {
-                canvas.print(px, content_y, &progress, Style::new().fg(DIM).bg(BG_ELEVATED));
+                canvas.print(
+                    px,
+                    content_y,
+                    &progress,
+                    Style::new().fg(DIM).bg(BG_ELEVATED),
+                );
             }
         }
     }

@@ -1,7 +1,7 @@
 use crate::{
     state::{AppState, LogEntry},
     term::{
-        Canvas, Rect, Style, AMBER, AMBER_DIM, AMBER_SUBTLE, BG_PANEL, DIM, GREEN, RED, SECONDARY,
+        AMBER, AMBER_DIM, AMBER_SUBTLE, BG_PANEL, Canvas, DIM, GREEN, RED, Rect, SECONDARY, Style,
         YELLOW,
     },
     ui::text::ellipsize_cells,
@@ -85,7 +85,10 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
 fn render_row(canvas: &mut Canvas, row: Rect, entry: &LogEntry, width: u16) {
     let bg = Style::new().bg(BG_PANEL);
-    let level_style = Style::new().fg(level_color(&entry.level)).bold().bg(BG_PANEL);
+    let level_style = Style::new()
+        .fg(level_color(&entry.level))
+        .bold()
+        .bg(BG_PANEL);
     let time_style = Style::new().fg(SECONDARY).bg(BG_PANEL);
     let source_style = Style::new().fg(AMBER_DIM).bg(BG_PANEL);
 
@@ -152,7 +155,11 @@ mod tests {
 
     fn state_with(entries: Vec<LogEntry>) -> AppState {
         let mut state = AppState::default();
-        state.logs = LogState { entries, visible: true, capacity: 200 };
+        state.logs = LogState {
+            entries,
+            visible: true,
+            capacity: 200,
+        };
         state
     }
 
@@ -183,7 +190,10 @@ mod tests {
 
         let frame = canvas.to_text_rows().join("\n");
         assert!(frame.contains("22:32:35"), "la hora debe quedar legible");
-        assert!(!frame.contains("2026-10-03"), "no debe quedar el ISO completo");
+        assert!(
+            !frame.contains("2026-10-03"),
+            "no debe quedar el ISO completo"
+        );
         assert!(frame.contains("WARN"));
         assert!(frame.contains("coordinator"));
         assert!(frame.contains("worktree tomado"));
@@ -201,7 +211,10 @@ mod tests {
         render(&mut canvas, Rect::new(0, 0, 110, 8), &state);
 
         let frame = canvas.to_text_rows().join("\n");
-        assert!(frame.contains("evento-49"), "la entrada más reciente debe verse");
+        assert!(
+            frame.contains("evento-49"),
+            "la entrada más reciente debe verse"
+        );
         assert!(!frame.contains("evento-0"), "las viejas ceden el sitio");
     }
 

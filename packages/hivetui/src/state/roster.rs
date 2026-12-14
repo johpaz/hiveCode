@@ -142,7 +142,11 @@ impl Loadout {
 
     /// Resumen de una línea: "5 herramientas · 2 habilidades".
     pub fn summary(&self) -> String {
-        format!("{} herramientas · {} habilidades", self.tools.len(), self.skills.len())
+        format!(
+            "{} herramientas · {} habilidades",
+            self.tools.len(),
+            self.skills.len()
+        )
     }
 }
 
@@ -264,8 +268,14 @@ mod tests {
         let mut roster = RosterState::default();
         roster.apply(vec![ipc_agent("agent-1", "backend", "Topo", 2)]);
 
-        assert_eq!(roster.resolve("agent-1").map(|a| a.alias.as_str()), Some("Topo"));
-        assert_eq!(roster.resolve("backend").map(|a| a.alias.as_str()), Some("Topo"));
+        assert_eq!(
+            roster.resolve("agent-1").map(|a| a.alias.as_str()),
+            Some("Topo")
+        );
+        assert_eq!(
+            roster.resolve("backend").map(|a| a.alias.as_str()),
+            Some("Topo")
+        );
         assert!(roster.resolve("frontend").is_none());
     }
 
@@ -292,8 +302,14 @@ mod tests {
         // correcto pero inoperable hasta que el usuario encienda eso.
         let mut a = ipc_agent("a", "quetzal", "Quetzal", 2);
         a.mcp = vec![
-            IpcRosterMcpRef { name: "obscura".into(), state: "apagado".into() },
-            IpcRosterMcpRef { name: "otro".into(), state: "activo".into() },
+            IpcRosterMcpRef {
+                name: "obscura".into(),
+                state: "apagado".into(),
+            },
+            IpcRosterMcpRef {
+                name: "otro".into(),
+                state: "activo".into(),
+            },
         ];
         let mut roster = RosterState::default();
         roster.apply(vec![a]);
@@ -308,7 +324,10 @@ mod tests {
     fn an_available_mcp_does_not_block() {
         // "disponible" se conecta al primer uso: no es un bloqueo.
         let mut a = ipc_agent("a", "quetzal", "Quetzal", 2);
-        a.mcp = vec![IpcRosterMcpRef { name: "obscura".into(), state: "disponible".into() }];
+        a.mcp = vec![IpcRosterMcpRef {
+            name: "obscura".into(),
+            state: "disponible".into(),
+        }];
         let mut roster = RosterState::default();
         roster.apply(vec![a]);
         assert!(roster.by_id["a"].is_operable());
@@ -348,7 +367,10 @@ mod tests {
 
         roster.apply(vec![ipc_agent("b", "frontend", "Quetzal", 2)]);
         assert_eq!(roster.by_id.len(), 1);
-        assert!(roster.resolve("a").is_none(), "el agentee archivado sigue vivo");
+        assert!(
+            roster.resolve("a").is_none(),
+            "el agentee archivado sigue vivo"
+        );
         assert!(roster.resolve("b").is_some());
     }
 

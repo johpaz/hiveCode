@@ -4,23 +4,26 @@
 //! taken from flags/environment; the key is read from `HIVECODE_API_KEY`, never from argv.
 mod commands;
 mod cron;
+mod legacy;
 mod notify;
+mod profiles;
 mod telegram;
 mod tui;
 mod tui_settings;
 mod ui;
 use hivecode_host::{Host, HostConfig, Mode};
 use hivecode_store::{RunDoc, Store};
-use hivecode_swarm::{Swarm, SwarmConfig, profiles};
-use hivecode_tools::{AdrTools, GitTools, IndexTools, McpTools, VerifyTools, load_config};
+use hivecode_tools::{
+    AdrTools, GitTools, IndexTools, McpTools, ReportTools, VerifyTools, load_config,
+};
 use hivecode_workspace::{Integration, Workspaces};
 use serde_json::json;
 use std::path::PathBuf;
 use ui::{Report, Terminal, Ui};
 
-const USAGE: &str = "uso: hivecode provider list|presets|add|use|remove|key   hivecode mcp list|add|remove|enable|disable|test   hivecode onboard   hivecode cron add|list|enable|disable|run   hivecode skill list|show|match|check   hivecode notify telegram|webhook|status|test|remove   hivecode telegram allow|deny|list|run\n     hivecode doctor   hivecode init [--write]\n     hivecode [tui] [--model M] [--base-url URL] [--provider NOMBRE] [--preset ID] [--root DIR] [--mode ...]   (la TUI)\n     hivecode history [--limit N] [--json] [--db DIR]
+const USAGE: &str = "uso: hivecode provider list|models|limits|status|get|load|presets|add|use|remove|key|import-legacy   hivecode mcp list|add|remove|enable|disable|test   hivecode onboard   hivecode cron add|list|enable|disable|run   hivecode skill list|show|match|check   hivecode notify telegram|webhook|status|test|remove   hivecode telegram allow|deny|list|run\n     hivecode doctor   hivecode init [--write]\n     hivecode [tui] [--model M] [--base-url URL] [--provider NOMBRE] [--preset ID] [--root DIR] [--mode ...]   (la TUI)\n     hivecode history [--limit N] [--json] [--db DIR]
      hivecode stats [--limit N] [--json] [--db DIR]\n     hivecode rollback <id-de-corrida> [--db DIR]\n     hivecode run [--headless] [--model M] [--base-url URL] [--preset ID] \
-[--root DIR] [--db DIR] [--resume ID | --recover ID] [--mode plan|approval|auto] [--context-window TOKENS] [--swarm] [--notify] [--no-web] [--allow PROGRAMA]... <tarea>\n  \
+[--root DIR] [--db DIR] [--resume ID | --recover ID] [--mode plan|approval|auto] [--context-window TOKENS] [--notify] [--no-web] [--allow PROGRAMA]... <tarea>\n  \
 clave del proveedor: variable HIVECODE_API_KEY\n";
 
 #[derive(Clone)]
@@ -36,13 +39,15 @@ struct Args {
     recover: bool,
     allow: Vec<String>,
     no_web: bool,
-    swarm: bool,
     /// Tell the configured Telegram/webhook when the task ends (`hivecode notify`).
     notify: bool,
     mode: Option<Mode>,
     context_window: Option<u64>,
     /// A provider from `config.json` (the active one when omitted).
     provider_name: Option<String>,
+    /// Media for the first turn (`--image PATH`; the TUI fills it from pasted images): each is
+    /// `{"kind": "image", "media_type": ..., "data": <base64>}`.
+    attachments: Vec<serde_json::Value>,
     prompt: String,
 }
 
@@ -58,11 +63,11 @@ fn parse(mut args: impl Iterator<Item = String>, need_task: bool) -> Result<Args
         recover: false,
         allow: vec![],
         no_web: false,
-        swarm: false,
         notify: false,
         mode: None,
         context_window: None,
         provider_name: None,
+        attachments: vec![],
         prompt: String::new(),
     };
     let mut words = vec![];
@@ -71,7 +76,6 @@ fn parse(mut args: impl Iterator<Item = String>, need_task: bool) -> Result<Args
         match arg.as_str() {
             "--headless" => parsed.headless = true,
             "--no-web" => parsed.no_web = true,
-            "--swarm" => parsed.swarm = true,
             "--notify" => parsed.notify = true,
             "--model" => parsed.model = Some(value("--model")?),
             "--base-url" => parsed.base_url = Some(value("--base-url")?),
@@ -84,6 +88,9 @@ fn parse(mut args: impl Iterator<Item = String>, need_task: bool) -> Result<Args
                 parsed.recover = true;
             }
             "--db" => parsed.db = Some(value("--db")?.into()),
+            "--image" => parsed
+                .attachments
+                .push(image_attachment(&value("--image")?)?),
             "--allow" => parsed.allow.push(value("--allow")?),
             "--context-window" => {
                 parsed.context_window = Some(
@@ -248,14 +255,16 @@ async fn run(
 }
 
 async fn run_body(
-    mut args: Args,
+    args: Args,
     ui: std::sync::Arc<dyn Ui>,
     cancel: hivecode_host::CancellationToken,
     open: &mut Option<(Store, RunDoc)>,
 ) -> hivecode_host::Result<()> {
     let counting = std::sync::Arc::new(ui::Counting::new(ui));
     let ui: std::sync::Arc<dyn Ui> = counting.clone();
+    commands::announce_legacy_import(&home());
     let settings = settings(&args)?;
+    ensure_model_loaded(&args, &settings).await?;
     let (model, provider) = (settings.model.clone(), settings.provider.clone());
     // A run id sorts by start time and is unique even if the process id is reused.
     let started_ms = now_ms();
@@ -271,11 +280,6 @@ async fn run_body(
             let earlier = persistent
                 .run(id)?
                 .ok_or_else(|| format!("no existe la corrida {id} (mira hivecode history)"))?;
-            if earlier.swarm && !args.swarm {
-                args.swarm = true; // the lead has the same tools as before, or the session would not reopen
-            } else if !earlier.swarm && args.swarm {
-                return Err(format!("la corrida {id} se hizo sin --swarm: reanúdala igual").into());
-            }
             if args.recover && !matches!(earlier.status.as_str(), "running" | "failed") {
                 return Err(format!(
                     "la corrida {id} no está interrumpida ni falló (estado: {}); para continuarla usa --resume",
@@ -297,6 +301,7 @@ async fn run_body(
         (Some(earlier), true) => earlier.objective.clone(),
         _ => args.prompt.clone(),
     };
+    let mode = args.mode.unwrap_or_else(saved_mode);
     let task_prompt = if args.recover {
         let extra = if args.prompt.trim().is_empty() {
             String::new()
@@ -311,6 +316,10 @@ async fn run_body(
              Lo que ya habías hecho en el proyecto se conservó tal cual estaba. Mira primero el estado actual \
              (git_status y git_diff) y continúa desde ahí, sin rehacer lo que ya está.{extra}\n\nTarea original:\n{objective}"
         )
+    } else if mode == Mode::Plan {
+        // In the message, not the system prompt: the system prompt is part of the session, and a
+        // plan that is approved runs in the same session in another mode.
+        format!("{}{PLAN_MODE_NOTE}", args.prompt)
     } else {
         args.prompt.clone()
     };
@@ -324,7 +333,6 @@ async fn run_body(
             }
         })
         .unwrap_or_else(|| session.clone());
-    let mode = args.mode.unwrap_or_else(saved_mode);
     // A task that may change files works in its own git worktree and is integrated at the end;
     // `plan` only reads, so it uses the project directly.
     let session_id = session.clone();
@@ -337,16 +345,11 @@ async fn run_body(
     if args.recover
         && let Some(earlier) = &resumed
     {
-        // The SDK's explicit recovery: the unfinished turn of the lead (and of every worker it had)
+        // The SDK's explicit recovery: the unfinished turn of the lead
         // is abandoned and the conversation goes back to what was committed before it. The
         // interrupted process must be gone; what its tools already did to the project is not undone.
         let store = persistent.sessions();
-        let mut abandoned = hivecode_host::discard_unfinished(&store, "bee", &lead_session)?;
-        for record in persistent.records_for(&lead_session).load() {
-            let agent = record.worker.replace('#', "-");
-            abandoned |=
-                hivecode_host::discard_unfinished(&store, &agent, &record.session).unwrap_or(false);
-        }
+        let abandoned = hivecode_host::discard_unfinished(&store, "bee", &lead_session)?;
         persistent.record_run(&RunDoc {
             status: "abandoned".into(),
             ..earlier.clone()
@@ -413,6 +416,7 @@ async fn run_body(
                 std::sync::Arc::new(VerifyTools::new(root)),
                 std::sync::Arc::new(IndexTools::new(root)),
                 std::sync::Arc::new(AdrTools::new(root)),
+                std::sync::Arc::new(ReportTools::new(home().join("issues.jsonl"))),
             ];
             if let Some(mcp) = &mcp {
                 sets.push(mcp.clone());
@@ -420,7 +424,8 @@ async fn run_body(
             sets
         }
     };
-    let mut extra_tools = tools_for(&assignment.worktree);
+    let issues_before = issue_count();
+    let extra_tools = tools_for(&assignment.worktree);
     let window = settings.window;
     let max_tool_calls = std::env::var("HIVECODE_AGENT_MAX_STEPS")
         .ok()
@@ -434,7 +439,6 @@ async fn run_body(
         project: project.display().to_string(),
         objective: objective.chars().take(2000).collect(),
         mode: mode.as_str().to_owned(),
-        swarm: args.swarm,
         lead_session: lead_session.clone(),
         resumed_from: resumed.as_ref().map(|r| r.id.clone()),
         started_ms,
@@ -443,24 +447,21 @@ async fn run_body(
     };
     let _ = persistent.record_run(&started);
     *open = Some((persistent.clone(), started));
-    let mut system =
-        "Eres hivecode, un agente de código. Trabaja dentro del proyecto con las herramientas \
-         disponibles y responde de forma breve y exacta."
-            .to_owned();
+    let mut system = profiles::LEAD_PROMPT.to_owned();
+
     // The skills that fit the task (bundled, the person's, the project's): guidance added to the prompt.
     system.push_str(&hivecode_skills::prompt_section(
         &hivecode_skills::catalog(&home(), &project).0,
         &objective,
     ));
-    let mut allowed_tools = None;
+    let allowed_tools = None;
     let sessions = persistent.sessions();
     let store = Some(sessions.clone());
     let mut budget = None;
-    // One budget for the whole run (the lead and every worker draw from it). It is on for the swarm,
-    // where nothing else bounds the total, and for a plain run when a limit is asked for. The provider
-    // must report token usage: the SDK stops a run whose usage it cannot account for.
+    // One budget for the whole run , when a limit is asked
+    // for. The provider must report token usage: the SDK stops a run whose usage it cannot account for.
     let limits = budget_limits();
-    if args.swarm || limits.1 {
+    if limits.1 {
         let shared = sessions.clone();
         let id = format!("hivecode.run.{session}");
         hivecode_host::open_budget(&shared, &id, &limits.0)?;
@@ -468,51 +469,6 @@ async fn run_body(
             objective_id: id,
             depth: 0,
         });
-    }
-    if args.swarm {
-        // BEE leads; workers run in their own sessions of the same store.
-        let shared = sessions.clone();
-        let lead = profiles::find(profiles::LEAD).expect("the lead profile exists");
-        system = lead.prompt.to_owned();
-        let mut names: Vec<String> = lead.tools.iter().map(|t| t.to_string()).collect();
-        if let Some(mcp) = &mcp {
-            names.extend(
-                hivecode_host::ToolSet::definitions(mcp.as_ref())
-                    .into_iter()
-                    .map(|t| t.name),
-            );
-        }
-        allowed_tools = Some(names);
-        let swarm = Swarm::new(SwarmConfig {
-            store: shared.clone(),
-            budget: budget.clone(),
-            provider: provider.clone(),
-            model: model.clone(),
-            context_window: window,
-            max_tool_calls,
-            web: web.clone(),
-            allowed_programs: args.allow.clone(),
-            mode,
-            session: session.clone(),
-            root: assignment.worktree.clone(),
-            workspaces: Workspaces::in_temp_dir(),
-            tools_for: std::sync::Arc::new(tools_for),
-            approve: {
-                let ui = ui.clone();
-                std::sync::Arc::new(move |name, arguments| ui.approve(name, arguments))
-            },
-            lifecycle: Some({
-                let ui = ui.clone();
-                std::sync::Arc::new(move |event| ui.swarm(event))
-            }),
-            findings: Some(persistent.findings_for(&project.display().to_string())),
-            records: Some(persistent.records_for(&lead_session)),
-            observe: Some({
-                let ui = ui.clone();
-                std::sync::Arc::new(move |worker, event| ui.event(Some(worker), event))
-            }),
-        });
-        extra_tools.push(std::sync::Arc::new(swarm));
     }
     let budget_for_report = budget.clone().zip(store.clone());
     let host = Host::open(HostConfig {
@@ -523,7 +479,7 @@ async fn run_body(
         system: Some(system),
         agent: "bee".into(),
         session: lead_session.clone(),
-        max_turns: 24,
+        max_turns: hivecode_host::max_turns(),
         allowed_programs: args.allow,
         mode,
         context_window: window,
@@ -537,57 +493,27 @@ async fn run_body(
     .map_err(|e| -> hivecode_host::Error {
         let text = e.to_string();
         if text.contains("SESSION_CONFIG_MISMATCH") {
-            "la corrida se hizo con otras opciones (modelo, --swarm, --no-web, servidores MCP o --context-window): repítelas igual para reanudarla".into()
+            "la corrida se hizo con otras opciones (modelo, --no-web, servidores MCP o --context-window): repítelas igual para reanudarla".into()
         } else if text.contains("SESSION_INTERRUPTED") {
             "esa corrida se interrumpió a mitad de un turno y necesita recuperación explícita (todavía no está en hivecode)".into()
         } else {
             e
         }
     })?;
-    // The swarm runs through the harness: it weighs the task, picks the route and verifies the
-    // result. A plain run is one agent, one turn.
-    let (answer, route) = if args.swarm {
-        let mut lead = HostLead {
-            host: &host,
-            ui: ui.clone(),
-            cancel: cancel.clone(),
-        };
-        let outcome = hivecode_harness::run(
+    host.attach(args.attachments.clone());
+    // One agent, one turn: it reads, edits and checks the change itself.
+    let answer = host
+        .run(
             &task_prompt,
-            &hivecode_harness::Options {
-                workspace: assignment.worktree.clone(),
-                mode,
-                swarm: true,
-                verify: true,
-            },
-            &mut lead,
-            &mut |gate, text| ui.gate(gate, text),
+            &mut |event| ui.event(None, &event),
+            &mut |name, arguments| ui.approve(name, arguments),
+            &cancel,
         )
         .await?;
-        {
-            ui.note(&format!(
-                "· ruta {} ({:?}), {} ciclo(s) de reparación",
-                outcome.route.as_str(),
-                outcome.status,
-                outcome.repair_cycles
-            ));
-        }
-        let route = json!({
-            "route": outcome.route.as_str(), "signals": outcome.signals,
-            "status": format!("{:?}", outcome.status).to_lowercase(),
-            "repair_cycles": outcome.repair_cycles,
-        });
-        (outcome.response, Some(route))
+    let (answer, plan) = if mode == Mode::Plan {
+        split_plan_marker(&answer)
     } else {
-        let answer = host
-            .run(
-                &task_prompt,
-                &mut |event| ui.event(None, &event),
-                &mut |name, arguments| ui.approve(name, arguments),
-                &cancel,
-            )
-            .await?;
-        (answer, None)
+        (answer, false)
     };
     if let Some(mcp) = &mcp {
         mcp.close().await;
@@ -639,6 +565,13 @@ async fn run_body(
             assignment.worktree.display()
         ));
     }
+    let reported = issue_count().saturating_sub(issues_before);
+    if reported > 0 {
+        ui.note(&format!(
+            "⚠ el agente reportó {reported} problema(s) del entorno: {}",
+            home().join("issues.jsonl").display()
+        ));
+    }
     let used = budget_for_report
         .and_then(|(b, store)| hivecode_host::budget_snapshot(&store, &b.objective_id).ok());
     // The run is recorded, and what it integrated is kept so `hivecode rollback` can undo it. A
@@ -656,30 +589,18 @@ async fn run_body(
         project: project.display().to_string(),
         objective: objective.chars().take(2000).collect(),
         mode: mode.as_str().to_owned(),
-        swarm: args.swarm,
         lead_session: lead_session.clone(),
         resumed_from: resumed.as_ref().map(|r| r.id.clone()),
         started_ms,
         finished_ms: now_ms(),
-        status: route
-            .as_ref()
-            .and_then(|r| r["status"].as_str())
-            .unwrap_or("completed")
-            .to_owned(),
-        route: route
-            .as_ref()
-            .and_then(|r| r["route"].as_str())
-            .map(str::to_owned),
-        repair_cycles: route
-            .as_ref()
-            .and_then(|r| r["repair_cycles"].as_u64())
-            .unwrap_or(0) as u32,
+        status: "completed".into(),
         integration: status.to_owned(),
         budget: used.clone(),
         response: answer.chars().take(2000).collect(),
         has_patch,
         rolled_back: false,
         tool_usage: counting.usage(),
+        ..Default::default()
     });
     if let Err(error) = recorded {
         ui.note(&format!("⚠ no se pudo guardar el historial: {error}"));
@@ -688,10 +609,7 @@ async fn run_body(
         notify::announce(&notify::run_message(
             "tarea terminada",
             &objective,
-            route
-                .as_ref()
-                .and_then(|r| r["status"].as_str())
-                .unwrap_or("completed"),
+            "completed",
             status,
             &session_id,
             &answer,
@@ -703,7 +621,7 @@ async fn run_body(
         answer,
         integration: status.to_owned(),
         budget: used,
-        harness: route,
+        plan,
         undoable: has_patch,
         risks,
         objective: objective.chars().take(120).collect(),
@@ -752,30 +670,24 @@ fn budget_limits() -> (hivecode_host::BudgetLimits, bool) {
     (limits, any)
 }
 
-/// Runs the lead agent for the harness, showing what it does.
-struct HostLead<'h> {
-    host: &'h Host,
-    ui: std::sync::Arc<dyn Ui>,
-    cancel: hivecode_host::CancellationToken,
-}
-impl hivecode_harness::Lead for HostLead<'_> {
-    fn invoke<'a>(
-        &'a mut self,
-        prompt: String,
-    ) -> hivecode_host::BoxFuture<'a, hivecode_host::Result<String>> {
-        Box::pin(async move {
-            let ui = self.ui.clone();
-            let approve_ui = self.ui.clone();
-            self.host
-                .run(
-                    &prompt,
-                    &mut |event| ui.event(None, &event),
-                    &mut |name, arguments| approve_ui.approve(name, arguments),
-                    &self.cancel,
-                )
-                .await
-        })
+/// What the lead is told in `plan` mode. The marker is how it says its answer is a plan waiting for
+/// approval (and not just an answer): there is no classifier of tasks deciding that for it.
+const PLAN_MODE_NOTE: &str = "\n\n[Modo plan: no cambies nada. Si la tarea pide cambios, responde con un plan claro \
+(pasos ordenados, archivos afectados, riesgos y cómo se verificará) y escribe `[PLAN]` en la última línea, para que la persona lo apruebe. \
+Si solo es una pregunta, respóndela sin esa línea.]";
+
+/// The answer without its `[PLAN]` marker, and whether it had one.
+fn split_plan_marker(answer: &str) -> (String, bool) {
+    let trimmed = answer.trim_end();
+    match trimmed.strip_suffix("[PLAN]") {
+        Some(rest) => (rest.trim_end().to_owned(), true),
+        None => (answer.to_owned(), false),
     }
+}
+
+/// Reports the agent has filed so far (`report_issue`), one per line of the log.
+fn issue_count() -> usize {
+    std::fs::read_to_string(home().join("issues.jsonl")).map_or(0, |text| text.lines().count())
 }
 
 fn now_ms() -> u64 {
@@ -886,6 +798,66 @@ pub(crate) async fn undo_run(store: &Store, id: &str) -> hivecode_host::Result<(
     Ok((patch.project, files))
 }
 
+/// An image file as an attachment for the model. The type comes from what the file starts with, not
+/// from its name; what is not a PNG, JPEG, GIF or WebP is refused.
+pub(crate) fn image_attachment(path: &str) -> Result<serde_json::Value, String> {
+    use base64::Engine;
+    let bytes = std::fs::read(path).map_err(|e| format!("--image {path}: {e}"))?;
+    let media_type = image_media_type(&bytes)
+        .ok_or_else(|| format!("--image {path}: no es una imagen PNG, JPEG, GIF o WebP"))?;
+    if bytes.len() > 6 * 1024 * 1024 {
+        return Err(format!("--image {path}: pesa más de 6 MiB"));
+    }
+    Ok(json!({
+        "kind": "image",
+        "media_type": media_type,
+        "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+        "name": std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()),
+    }))
+}
+
+fn image_media_type(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// A HiveAgents backend loads a model only when asked. Before a run it is made sure the model is
+/// there, loaded the way the person set it up (vision projector, recommended config); when it already
+/// is, this returns at once. Other providers have nothing to load.
+async fn ensure_model_loaded(args: &Args, settings: &Settings) -> hivecode_host::Result<()> {
+    let config = hivecode_config::Config::load(&home())?;
+    let Some(resolved) = config.resolve(args.provider_name.as_deref())? else {
+        return Ok(());
+    };
+    let (name, model, window) = (resolved.name, settings.model.clone(), settings.window);
+    tokio::task::spawn_blocking(move || {
+        commands::hiveagents_load(&config, &name, &model, window, &mut |_, _| {})
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(())
+}
+
 /// What a run needs from the providers: flags win over the environment, which wins over the
 /// provider in `config.json` (the active one, or `--provider`).
 struct Settings {
@@ -929,15 +901,153 @@ fn settings(args: &Args) -> hivecode_host::Result<Settings> {
     ) {
         provider["api_key"] = json!(key);
     }
+    // The window comes from what the person said, else from the model catalog's record of this model.
+    let known = configured.and_then(|p| p.limits.get(&model).copied());
     let window = args
         .context_window
         .or_else(|| env("HIVECODE_CONTEXT_WINDOW").and_then(|v| v.parse().ok()))
-        .or_else(|| configured.and_then(|p| p.context_window));
+        .or_else(|| configured.and_then(|p| p.context_window))
+        .or_else(|| known.and_then(|l| l.context_window));
+    let output = known.and_then(|l| l.max_output_tokens);
     Ok(Settings {
         model,
-        provider,
+        provider: managed_hiveagents(with_limits(provider, window, output), window),
         window,
     })
+}
+
+/// Plazo de una respuesta completa, streaming incluido. El del SDK es de 60 s: un modelo local de 35B
+/// escribiendo un archivo largo, o uno que razona antes de contestar, lo supera.
+const RESPONSE_TIMEOUT_MS: u64 = 600_000;
+
+/// Output tokens a request may use when nothing derives it from the window. The SDK falls back to
+/// 4096, and for a model that thinks (Gemini) the thinking counts: 3.9k tokens of reasoning left 164 for
+/// the answer, which was cut off.
+const DEFAULT_OUTPUT_TOKENS: u64 = 32_768;
+
+/// Gives the provider the timeout and output limit an agent needs, unless the configuration already
+/// set them. A person's context window still derives the output limit (15% of it).
+fn with_limits(
+    mut provider: serde_json::Value,
+    window: Option<u64>,
+    output: Option<u64>,
+) -> serde_json::Value {
+    if provider.get("timeout_ms").is_none() {
+        provider["timeout_ms"] = json!(RESPONSE_TIMEOUT_MS);
+    }
+    // What the catalog says the model can write, up to what one request of a run may use. With no
+    // record of the model and no window, the fixed default stands in.
+    if provider.get("default_max_output_tokens").is_none() {
+        if let Some(output) = output {
+            provider["default_max_output_tokens"] = json!(output.min(DEFAULT_OUTPUT_TOKENS));
+        } else if window.is_none() {
+            provider["default_max_output_tokens"] = json!(DEFAULT_OUTPUT_TOKENS);
+        }
+    }
+    provider
+}
+
+/// HiveAgents serves one model at a time and has to be told to load it. The SDK's own `hiveagents`
+/// provider does that (asks the backend to load the model and waits until it is ready); the generic
+/// OpenAI-compatible preset only sends the request, which the server answers with 503 while the model
+/// is not there. Any other provider is returned as it is.
+fn managed_hiveagents(provider: serde_json::Value, window: Option<u64>) -> serde_json::Value {
+    if provider["preset"] != "hiveagents" {
+        return provider;
+    }
+    let base_url = provider["base_url"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| {
+            hive_agent_core::provider::presets()
+                .iter()
+                .find(|p| p.id == "hiveagents")
+                .map(|p| p.base_url.to_string())
+        });
+    // The SDK cuts any request at 60 s, streaming included. A local model writing a long file takes
+    // longer than that, so a whole answer is allowed ten minutes.
+    let mut managed = json!({"kind": "hiveagents", "base_url": base_url, "timeout_ms": 600_000});
+    if let Some(key) = provider.get("api_key") {
+        managed["api_key"] = key.clone();
+    }
+    if let Some(window) = window {
+        managed["context_window"] = json!(window);
+    }
+    managed
+}
+
+#[cfg(test)]
+mod plan_marker_tests {
+    use super::split_plan_marker;
+
+    #[test]
+    fn a_plan_is_marked_on_its_last_line_and_an_ordinary_answer_is_not() {
+        assert_eq!(
+            split_plan_marker("1. leer\n2. corregir\n[PLAN]\n"),
+            ("1. leer\n2. corregir".to_owned(), true)
+        );
+        assert_eq!(
+            split_plan_marker("sí, es así"),
+            ("sí, es así".to_owned(), false)
+        );
+        assert_eq!(
+            split_plan_marker("el marcador [PLAN] va al final"),
+            ("el marcador [PLAN] va al final".to_owned(), false)
+        );
+    }
+}
+
+#[cfg(test)]
+mod managed_provider_tests {
+    use super::*;
+
+    #[test]
+    fn every_provider_gets_a_long_timeout_and_an_output_limit_that_leaves_room_to_think() {
+        let plain = with_limits(json!({"preset": "gemini"}), None, None);
+        assert_eq!(plain["timeout_ms"], 600_000);
+        assert_eq!(plain["default_max_output_tokens"], 32_768);
+        // A window derives the limit by itself, and what the person set is kept.
+        let windowed = with_limits(
+            json!({"preset": "gemini", "timeout_ms": 5_000}),
+            Some(100_000),
+            None,
+        );
+        assert_eq!(windowed["timeout_ms"], 5_000);
+        assert!(windowed.get("default_max_output_tokens").is_none());
+        // The catalog's output limit of the model is used, within what a request may take.
+        let known = with_limits(json!({"preset": "gemini"}), Some(1_048_576), Some(65_536));
+        assert_eq!(known["default_max_output_tokens"], 32_768);
+        let small = with_limits(json!({"preset": "x"}), Some(1_048_576), Some(8_192));
+        assert_eq!(small["default_max_output_tokens"], 8_192);
+    }
+
+    #[test]
+    fn hiveagents_gets_the_managed_provider_and_the_rest_are_left_alone() {
+        let managed = managed_hiveagents(
+            json!({"preset": "hiveagents", "api_key": "k"}),
+            Some(64_000),
+        );
+        assert_eq!(managed["kind"], "hiveagents");
+        assert_eq!(managed["base_url"], "https://llm.hiveagents.io/v1");
+        assert_eq!(managed["api_key"], "k");
+        assert_eq!(managed["context_window"], 64_000);
+        assert_eq!(
+            managed["timeout_ms"], 600_000,
+            "a long answer from a local model is not cut at 60 s"
+        );
+        assert!(
+            managed.get("preset").is_none(),
+            "the managed config does not take a preset"
+        );
+        let own = managed_hiveagents(
+            json!({"preset": "hiveagents", "base_url": "http://x/v1"}),
+            None,
+        );
+        assert_eq!(own["base_url"], "http://x/v1");
+        assert!(own.get("context_window").is_none());
+        let other = json!({"preset": "deepseek", "api_key": "k"});
+        assert_eq!(managed_hiveagents(other.clone(), None), other);
+    }
 }
 
 /// `hivecode stats`: what the last runs did and cost, by route. Only what the history reliably holds:

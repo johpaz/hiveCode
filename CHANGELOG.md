@@ -2,19 +2,44 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## Sin publicar
+## Sin publicar (0.2.0)
 
-### Reescritura en Rust
+Versión inicial del binario Rust (un solo ejecutable con la TUI incrustada, sobre `hive-agent-core`).
+
+### Un solo agente
+- **BEE trabaja solo**: lee, edita y comprueba con `verify_run`. Se retiraron el enjambre (`--swarm`), los roles fijos `scout/builder/verifier/spider`, `task_delegate*`/`task_revise`, la ruta por regex del harness y la vista ENJAMBRE. Medido (`reservas2`, 29 pruebas): repartir el trabajo fue entre 4 y 6 veces más lento sin mejor resultado (DeepSeek 1,4 → 8,3 min; Qwen4 local 6,8 → 27,1 min; Gemini 17/29). Ver `docs/rust-port.md`.
+- Se probó un explorador de solo lectura en paralelo (`explorar`) y se quitó: más lento en los tres proveedores (Gemini 65 → 136 s, DeepSeek 16 → 51 s, Qwen4 local 50 → más de 681 s) con respuestas equivalentes.
+- La TUI: pestañas CHAT (por defecto), PLAN, CÓDIGO, REVISIÓN y AGENTES.
+- Modo `plan`: BEE termina el plan con `[PLAN]` y la TUI pide aprobarlo.
+
+### Proveedores y modelos
+- Proveedor **hiveagents** con carga de modelo (`hivecode provider models|limits|status|get|load`), barra de carga también en el modal de modelos y montaje con visión (`mmproj`).
+- La ventana de contexto y la salida máxima de cada modelo salen de la base de datos (`provider limits` las trae de la HiveDB anterior); tiempo de espera de 600 s por petición y tope de salida acorde a la ventana.
+- Adjuntar imágenes: `Ctrl+V` en la TUI (o arrastrar una ruta) y `hivecode run --image RUTA`.
+
+### Robustez
+- Señales de recursos al modelo (tiempo, llamadas, ventana) en vez de topes ocultos; `HIVECODE_AGENT_MAX_TURNS` (200 por defecto).
+- `git_status`, `git_diff` y `git_log` pueden repetirse sin cortar el turno (`RepeatedToolResult`); presupuesto de entrada con encuadre neutro, válido para cualquier proveedor.
+- `report_issue`: el agente puede reportar un problema de sus herramientas.
+
+### Conocido
+- Mientras se espera a que un modelo monte no se puede cancelar.
+- Las imágenes solo se adjuntan desde la TUI o `--image`.
+- Si cambia la lista de modelos de un proveedor hay que repetir `provider limits`; un modelo ya montado con menos contexto no se vuelve a montar.
+
+## Antes de la reescritura (era TypeScript/Bun)
+
+#### Reescritura en Rust
 
 hivecode es ahora un único binario en Rust sobre el SDK de Hive Agents (sin Bun ni Node); el TypeScript se eliminó del repositorio. Nuevo: `hivecode skill`, `hivecode cron`, estados de corrida `failed`, los cachés de pruebas (`__pycache__`, `.pytest_cache`…) ya no se integran. Ver `docs/rust-port.md`.
 
-### Contexto corto y memoria selectiva
+#### Contexto corto y memoria selectiva
 
 Basado en «You don't need long context» (arXiv 2611.05306, https://arxiv.org/abs/2611.05306): mantener el contexto corto compactando con frecuencia, pasar un estado explícito de un tramo al siguiente y leer el historial de forma selectiva. El diseño se portó de `hive` y `hive-sdk`; `hiveCode` no depende de ellos (tiene su propio `core`), solo de `@johpaz/hive-db`.
 
 Medido en `hive-sdk` con `bench/compaction` (Gemini, escenarios sintéticos): la retención de datos tras varias compactaciones pasa de 1–2 % (resumen de 3–5 oraciones) a 74–97 % según el modelo, con un traspaso unas 3 veces más largo. **No se ha medido todavía en `hiveCode`**: el mismo benchmark está portado (`bun run bench:compaction`) para hacerlo.
 
-#### Cambiado
+##### Cambiado
 
 - **La compactación conserva datos exactos.** Antes pedía un resumen de 3–5 oraciones con 300 caracteres por mensaje y 30 mensajes. Ahora pide un **traspaso de seis campos** (objetivo, hechos establecidos con sus valores exactos, cambios, verificación, callejones sin salida y plan) como JSON, lo guarda en `SummaryDoc.structured` y deja el texto renderizado en `summary`: los hilos con un resumen libre anterior funcionan sin migrar. Si el modelo responde prosa se guarda como resumen libre; un JSON roto o un error del proveedor no compactan el hilo (antes, el texto del error podía acabar como resumen). Límites nuevos: 800 caracteres por mensaje, 40 mensajes y 24 000 caracteres de transcripción.
 - **Compactación incremental.** Lee solo lo posterior al resumen previo, que entra por su traspaso, y `messages_covered` es acumulado.
@@ -22,7 +47,7 @@ Medido en `hive-sdk` con `bench/compaction` (Gemini, escenarios sintéticos): la
 - **El resumen ve más.** La transcripción que recibe crece con la ventana (de 40 mensajes y 24 000 caracteres, el tope anterior, hasta 160 y 100 000 con ventanas grandes), siempre en una sola llamada. Con umbrales altos se acumulan decenas de miles de tokens y un tope fijo dejaba al resumen ver una fracción. Un modelo local pequeño sigue con los topes de siempre.
 - **El umbral se mide sobre el historial vivo** (resumen más lo posterior), no sobre todo lo guardado; si no, pasado el umbral una vez se recompactaba cada pocos turnos.
 
-#### Añadido
+##### Añadido
 
 - **Contexto sin llamar al modelo** (ingeniería de software sobre lo que HiveDB ya guarda, no un LLM más): cuando parte del hilo queda fuera de la ventana, el prompt trae, en su parte volátil (después del marcador de caché):
   - **Libro de trabajo** (`agent/work-ledger.ts`): proyección determinista de `toolRuns` con los archivos modificados y leídos, el último resultado de cada comprobación, los últimos comandos y los intentos que fallaron y no se repitieron con éxito. Función pura (mismo registro, mismo libro), sin escrituras nuevas en el camino caliente.

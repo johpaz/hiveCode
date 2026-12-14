@@ -1,6 +1,6 @@
 use crate::{
     state::AppState,
-    term::{Canvas, Rect, Style, AMBER_BRIGHT, AMBER_DIM, CYAN, GREEN, RED, SECONDARY},
+    term::{AMBER_BRIGHT, AMBER_DIM, CYAN, Canvas, GREEN, RED, Rect, SECONDARY, Style},
 };
 
 pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {

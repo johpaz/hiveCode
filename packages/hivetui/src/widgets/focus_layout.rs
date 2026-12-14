@@ -1,6 +1,8 @@
 use crate::{
     state::{AppState, BlackboardEvent},
-    term::{Canvas, Rect, Style, AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, DIM, SECONDARY},
+    term::{
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, Canvas, DIM, Rect, SECONDARY, Style,
+    },
     ui::{cell_width, truncate_cells},
     widgets::{components::agent_display_name, history},
 };
@@ -18,7 +20,9 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let divider_x = area.x + left_w;
     let thought = Rect::new(divider_x + 1, area.y, right_w, area.h);
 
-    canvas.with_clip(conversation, |canvas| history::render(canvas, conversation, state));
+    canvas.with_clip(conversation, |canvas| {
+        history::render(canvas, conversation, state)
+    });
     for y in area.y..area.bottom() {
         canvas.print(divider_x, y, "│", Style::new().fg(AMBER_DIM).bg(BG_PANEL));
     }
@@ -27,7 +31,12 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
 fn render_bee_context(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.fill_rect(area, ' ', Style::new().bg(BG_ELEVATED));
-    canvas.print(area.x + 1, area.y, "⬡ BEE THOUGHT", Style::new().fg(AMBER).bold().bg(BG_ELEVATED));
+    canvas.print(
+        area.x + 1,
+        area.y,
+        "⬡ BEE THOUGHT",
+        Style::new().fg(AMBER).bold().bg(BG_ELEVATED),
+    );
     if area.h < 3 {
         return;
     }
@@ -83,7 +92,12 @@ fn render_thought_chunks(
         } else {
             chunk.phase.as_str()
         };
-        canvas.print(area.x + 1, y, "↳", Style::new().fg(AMBER_DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 1,
+            y,
+            "↳",
+            Style::new().fg(AMBER_DIM).bg(BG_ELEVATED),
+        );
         let text = format!("{} · {}", phase.replace('_', " "), clean);
         canvas.print(
             area.x + 3,
@@ -96,7 +110,12 @@ fn render_thought_chunks(
 
     if let Some(classification) = infer_bee_classification(state) {
         let y = area.bottom().saturating_sub(1);
-        canvas.print(area.x + 1, y, &classification, Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 1,
+            y,
+            &classification,
+            Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED),
+        );
     }
 }
 
@@ -109,12 +128,20 @@ fn render_reasoning_events(canvas: &mut Canvas, area: Rect, events: &[&Blackboar
             break;
         }
         let tag = format!("[{}]", event.event_type.to_ascii_uppercase());
-        canvas.print(area.x + 1, y, &tag, Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 1,
+            y,
+            &tag,
+            Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED),
+        );
         let text_x = area.x + 2 + cell_width(&tag) as u16;
         canvas.print(
             text_x,
             y,
-            &truncate_cells(&event.content, area.right().saturating_sub(text_x + 1) as usize),
+            &truncate_cells(
+                &event.content,
+                area.right().saturating_sub(text_x + 1) as usize,
+            ),
             Style::new().fg(SECONDARY).bg(BG_ELEVATED),
         );
         y += 1;
@@ -126,7 +153,10 @@ fn render_project_state(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let rows = [
         format!("proyecto: {}", state.session.project_name),
         format!("ADRs activos: {}", state.adrs.entries.len()),
-        format!("memoria visible: {}", state.dashboard.blackboard_events.len()),
+        format!(
+            "memoria visible: {}",
+            state.dashboard.blackboard_events.len()
+        ),
         state
             .review
             .verdict
@@ -148,7 +178,12 @@ fn render_project_state(canvas: &mut Canvas, area: Rect, state: &AppState) {
     }
 
     if y + 1 < area.bottom() {
-        canvas.print(area.x + 2, y + 1, "esperando razonamiento de Bee", Style::new().fg(DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            y + 1,
+            "esperando razonamiento de Bee",
+            Style::new().fg(DIM).bg(BG_ELEVATED),
+        );
     }
 }
 
@@ -163,7 +198,11 @@ fn infer_bee_classification(state: &AppState) -> Option<String> {
     let content = last.content.to_ascii_lowercase();
     for action in ["respond", "fix", "dispatch", "architecture"] {
         if phase.contains(action) || content.contains(action) {
-            return Some(format!("clasificación: {} · {}", action, classification_reason(action)));
+            return Some(format!(
+                "clasificación: {} · {}",
+                action,
+                classification_reason(action)
+            ));
         }
     }
     Some(format!("clasificación: {}", agent_display_name("bee")))

@@ -212,3 +212,52 @@ fn a_file_of_secrets_is_private_and_survives_a_restart() {
     });
     assert_eq!(from_env.get("otro").as_deref(), Some("clave-dos"));
 }
+
+#[test]
+fn the_previous_hivecodes_keyring_account_is_matched_by_any_of_the_attribute_names_libsecret_clients_use()
+ {
+    use std::collections::HashMap;
+    let item = |field: &str, value: &str| {
+        HashMap::from([
+            ("service".to_owned(), "hive-code".to_owned()),
+            (field.to_owned(), value.to_owned()),
+        ])
+    };
+    for field in ["username", "account", "name"] {
+        assert!(
+            hivecode_config::is_legacy_account(&item(field, "provider.deepseek"), "deepseek"),
+            "{field}"
+        );
+    }
+    assert!(!hivecode_config::is_legacy_account(
+        &item("name", "provider.deepseek"),
+        "gemini"
+    ));
+    assert!(
+        !hivecode_config::is_legacy_account(&item("name", "deepseek"), "deepseek"),
+        "the account is provider.<id>"
+    );
+    assert!(!hivecode_config::is_legacy_account(
+        &item("label", "provider.deepseek"),
+        "deepseek"
+    ));
+    assert_eq!(hivecode_config::LEGACY_SERVICE, "hive-code");
+}
+
+#[test]
+fn a_provider_keeps_its_model_list_and_an_old_file_without_it_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("config.json"),
+        r#"{"active":"a","providers":{"a":{"preset":"nvidia","model":"m"}}}"#,
+    )
+    .unwrap();
+    let mut config = Config::load(dir.path()).unwrap();
+    assert!(config.providers["a"].models.is_empty());
+    config.providers.get_mut("a").unwrap().models = vec!["m".into(), "n".into()];
+    config.save(dir.path()).unwrap();
+    assert_eq!(
+        Config::load(dir.path()).unwrap().providers["a"].models,
+        vec!["m".to_owned(), "n".to_owned()]
+    );
+}

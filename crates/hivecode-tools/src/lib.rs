@@ -15,10 +15,12 @@ const MAX_OUTPUT: usize = 128 * 1024;
 mod adr;
 mod code_index;
 mod mcp;
+mod report;
 mod verify;
 pub use adr::AdrTools;
 pub use code_index::IndexTools;
 pub use mcp::{McpTools, expand_env, load_config};
+pub use report::ReportTools;
 pub use verify::VerifyTools;
 
 pub struct GitTools {
@@ -106,7 +108,9 @@ impl ToolSet for GitTools {
             name: name.into(),
             description: description.into(),
             parameters,
-            allow_repeated_results: false,
+            // Asking for the state of the tree again, with nothing changed, gives the same answer and
+            // is the normal way to check work: the SDK must not take it for a loop.
+            allow_repeated_results: matches!(name, "git_status" | "git_diff" | "git_log"),
         };
         vec![
             tool(

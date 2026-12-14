@@ -1,21 +1,21 @@
 #[cfg(not(test))]
-use arboard::Clipboard;
-#[cfg(not(test))]
 use crate::clipboard;
-use crossterm::{
-    event::{
-        KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-    },
+#[cfg(not(test))]
+use arboard::Clipboard;
+use crossterm::event::{
+    KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
 use crate::{
     ipc::TuiMessage,
-    state::{AppState, ConfigModalState, HistoryEntry, InfoModalState, ModalAction, ModalField,
-            ModalFieldKind, ModalState, ModelRows, ReplMode, ReviewAction, ReviewConfirmState,
-            Role, Selection, SettingsHubState, SettingsTab, TabId},
     renderer::layout_areas,
+    state::{
+        AppState, ConfigModalState, HistoryEntry, InfoModalState, ModalAction, ModalField,
+        ModalFieldKind, ModalState, ModelRows, ReplMode, ReviewAction, ReviewConfirmState, Role,
+        Selection, SettingsHubState, SettingsTab, TabId,
+    },
     term::Rect,
-    ui::{split_panes, Axis, Constraint, HitAction, SplitPane},
+    ui::{Axis, Constraint, HitAction, SplitPane, split_panes},
     widgets::{command_popup, dashboard_layout, history, tabbar},
 };
 
@@ -50,8 +50,12 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                 state.pending_ipc.push(TuiMessage::InfoModalClose);
                 return false;
             }
-            KeyCode::Up   => { info.scroll = info.scroll.saturating_sub(1); }
-            KeyCode::Down => { info.scroll += 1; }
+            KeyCode::Up => {
+                info.scroll = info.scroll.saturating_sub(1);
+            }
+            KeyCode::Down => {
+                info.scroll += 1;
+            }
             // Y copia el valor de la ventana (un código que hay que pegar en otra parte); sin valor, todo el texto.
             KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Char('c') => {
                 to_copy = Some(info.copy.clone().unwrap_or_else(|| info.content.clone()));
@@ -61,7 +65,9 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         }
         if let Some(text) = to_copy {
             #[cfg(not(test))]
-            { let _ = clipboard::copy_text(&text); }
+            {
+                let _ = clipboard::copy_text(&text);
+            }
             state.last_copied = Some(text);
         }
         return false;
@@ -98,7 +104,9 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Char('u') | KeyCode::Char('U') if hub.active_tab == SettingsTab::Models => {
                 // Actualizar el catálogo del provider activo (modelos y ventanas de contexto) sin
                 // esperar a la sincronización programada.
-                let cmd = hub.active_provider().map(|p| format!("/modelo refresh {}", p.id));
+                let cmd = hub
+                    .active_provider()
+                    .map(|p| format!("/modelo refresh {}", p.id));
                 if let Some(cmd) = cmd {
                     keep_hub_loading(state);
                     state.pending_ipc.push(TuiMessage::Submit { input: cmd });
@@ -107,69 +115,112 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Char('a') | KeyCode::Char('A') => {
                 let cmd = match hub.active_tab {
                     SettingsTab::Providers => "/provider add",
-                    SettingsTab::Models    => "/modelo add",
-                    SettingsTab::Agents    => "/agent list",
-                    SettingsTab::Mcp       => "/mcp add",
-                    SettingsTab::Skills    => "/skill add",
-                    SettingsTab::Github    => "/github connect",
-                    SettingsTab::Telegram  => "/telegram connect",
+                    SettingsTab::Models => "/modelo add",
+                    SettingsTab::Agents => "/agent list",
+                    SettingsTab::Mcp => "/mcp add",
+                    SettingsTab::Skills => "/skill add",
+                    SettingsTab::Github => "/github connect",
+                    SettingsTab::Telegram => "/telegram connect",
                 };
-                let refresh = !matches!(hub.active_tab, SettingsTab::Github | SettingsTab::Mcp | SettingsTab::Skills | SettingsTab::Telegram);
+                let refresh = !matches!(
+                    hub.active_tab,
+                    SettingsTab::Github
+                        | SettingsTab::Mcp
+                        | SettingsTab::Skills
+                        | SettingsTab::Telegram
+                );
                 keep_hub_loading(state);
-                state.pending_ipc.push(TuiMessage::Submit { input: cmd.to_string() });
-                if refresh { state.pending_ipc.push(TuiMessage::RequestSettings); }
+                state.pending_ipc.push(TuiMessage::Submit {
+                    input: cmd.to_string(),
+                });
+                if refresh {
+                    state.pending_ipc.push(TuiMessage::RequestSettings);
+                }
             }
             KeyCode::Char('d') | KeyCode::Char('D') => {
                 // Delete del item seleccionado — envía el comando de remove al tab activo
                 let cmd = match hub.active_tab {
-                    SettingsTab::Providers => {
-                        hub.providers.get(hub.selected_row)
-                            .map(|p| format!("/provider remove {}", p.id))
-                    }
-                    SettingsTab::Mcp => {
-                        hub.mcp.get(hub.selected_row)
-                            .map(|m| format!("/mcp remove {}", m.id))
-                    }
+                    SettingsTab::Providers => hub
+                        .providers
+                        .get(hub.selected_row)
+                        .map(|p| format!("/provider remove {}", p.id)),
+                    SettingsTab::Mcp => hub
+                        .mcp
+                        .get(hub.selected_row)
+                        .map(|m| format!("/mcp remove {}", m.id)),
                     _ => None,
                 };
-                let model_command = matches!(hub.active_tab, SettingsTab::Agents | SettingsTab::Models | SettingsTab::Github | SettingsTab::Mcp | SettingsTab::Skills | SettingsTab::Telegram);
+                let model_command = matches!(
+                    hub.active_tab,
+                    SettingsTab::Agents
+                        | SettingsTab::Models
+                        | SettingsTab::Github
+                        | SettingsTab::Mcp
+                        | SettingsTab::Skills
+                        | SettingsTab::Telegram
+                );
                 if let Some(c) = cmd {
                     keep_hub_loading(state);
                     state.pending_ipc.push(TuiMessage::Submit { input: c });
-                    if !model_command { state.pending_ipc.push(TuiMessage::RequestSettings); }
+                    if !model_command {
+                        state.pending_ipc.push(TuiMessage::RequestSettings);
+                    }
                 }
             }
             KeyCode::Char(' ') => {
                 // Space: toggle enable/disable para skills y mcp
                 let cmd = match hub.active_tab {
-                    SettingsTab::Skills => {
-                        hub.skills.get(hub.selected_row).map(|s| {
-                            if s.active { format!("/skill disable {}", s.id) }
-                            else        { format!("/skill enable {}",  s.id) }
-                        })
-                    }
-                    SettingsTab::Mcp => {
-                        hub.mcp.get(hub.selected_row).map(|m| {
-                            if m.enabled { format!("/mcp disable {}", m.id) }
-                            else         { format!("/mcp enable {}",  m.id) }
-                        })
-                    }
+                    SettingsTab::Skills => hub.skills.get(hub.selected_row).map(|s| {
+                        if s.active {
+                            format!("/skill disable {}", s.id)
+                        } else {
+                            format!("/skill enable {}", s.id)
+                        }
+                    }),
+                    SettingsTab::Mcp => hub.mcp.get(hub.selected_row).map(|m| {
+                        if m.enabled {
+                            format!("/mcp disable {}", m.id)
+                        } else {
+                            format!("/mcp enable {}", m.id)
+                        }
+                    }),
                     _ => None,
                 };
-                let model_command = matches!(hub.active_tab, SettingsTab::Agents | SettingsTab::Models | SettingsTab::Github | SettingsTab::Mcp | SettingsTab::Skills | SettingsTab::Telegram);
+                let model_command = matches!(
+                    hub.active_tab,
+                    SettingsTab::Agents
+                        | SettingsTab::Models
+                        | SettingsTab::Github
+                        | SettingsTab::Mcp
+                        | SettingsTab::Skills
+                        | SettingsTab::Telegram
+                );
                 if let Some(c) = cmd {
                     keep_hub_loading(state);
                     state.pending_ipc.push(TuiMessage::Submit { input: c });
-                    if !model_command { state.pending_ipc.push(TuiMessage::RequestSettings); }
+                    if !model_command {
+                        state.pending_ipc.push(TuiMessage::RequestSettings);
+                    }
                 }
             }
             KeyCode::Char('l') | KeyCode::Char('L') if hub.active_tab == SettingsTab::Mcp => {
                 keep_hub_loading(state);
-                state.pending_ipc.push(TuiMessage::Submit { input: "/mcp load".to_string() });
+                state.pending_ipc.push(TuiMessage::Submit {
+                    input: "/mcp load".to_string(),
+                });
             }
-            KeyCode::Char('t') | KeyCode::Char('T') | KeyCode::Char('e') | KeyCode::Char('E') if hub.active_tab == SettingsTab::Mcp => {
-                let action = if matches!(key.code, KeyCode::Char('t') | KeyCode::Char('T')) { "test" } else { "inspect" };
-                let command = hub.mcp.get(hub.selected_row).map(|m| format!("/mcp {action} {}", m.id));
+            KeyCode::Char('t') | KeyCode::Char('T') | KeyCode::Char('e') | KeyCode::Char('E')
+                if hub.active_tab == SettingsTab::Mcp =>
+            {
+                let action = if matches!(key.code, KeyCode::Char('t') | KeyCode::Char('T')) {
+                    "test"
+                } else {
+                    "inspect"
+                };
+                let command = hub
+                    .mcp
+                    .get(hub.selected_row)
+                    .map(|m| format!("/mcp {action} {}", m.id));
                 if let Some(input) = command {
                     keep_hub_loading(state);
                     state.pending_ipc.push(TuiMessage::Submit { input });
@@ -177,9 +228,14 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             }
             KeyCode::Char('e') | KeyCode::Char('E') if hub.active_tab == SettingsTab::Providers => {
                 let target = hub.provider_at(hub.selected_row).map(|p| ProviderTarget {
-                    id: p.id.clone(), name: p.name.clone(), needs_key: p.needs_key(), browser_login: p.browser_login,
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    needs_key: p.needs_key(),
+                    browser_login: p.browser_login,
                 });
-                if let Some(target) = target { activate_provider(state, &target, true); }
+                if let Some(target) = target {
+                    activate_provider(state, &target, true);
+                }
                 return false;
             }
             KeyCode::Enter => {
@@ -203,31 +259,64 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                     // la BD), así que Enter aplica el elegido a todos los agentes. Sin provider activo las
                     // filas son providers y Enter elige el provider (modelo después).
                     SettingsTab::Models => match hub.model_rows() {
-                        ModelRows::Models { provider_id, models } => models
+                        ModelRows::Models {
+                            provider_id,
+                            models,
+                        } => models
                             .get(hub.selected_row)
                             .map(|m| format!("/modelo set {provider_id} {m}")),
                         ModelRows::NeedProvider { providers } => providers
                             .get(hub.selected_row)
                             .map(|p| format!("/provider set {}", p.id)),
                     },
-                    SettingsTab::Agents => {
-                        hub.agents.get(hub.selected_row)
-                            .map(|a| format!("/agent configure {}", a.id))
-                    }
-                    SettingsTab::Mcp => {
-                        hub.mcp.get(hub.selected_row)
-                            .map(|m| format!("/mcp inspect {}", m.id))
-                    }
-                    SettingsTab::Skills => hub.skills.get(hub.selected_row).map(|s| format!("/skill info {}", s.id)),
-                    SettingsTab::Github    => Some(["/github connect", "/github status", "/github whoami", "/github set-repo", "/github disconnect"][hub.selected_row.min(4)].to_string()),
-                    SettingsTab::Telegram  => Some(["/telegram connect", "/telegram edit", "/telegram status", "/telegram disconnect"][hub.selected_row.min(3)].to_string()),
+                    SettingsTab::Agents => hub
+                        .agents
+                        .get(hub.selected_row)
+                        .map(|a| format!("/agent configure {}", a.id)),
+                    SettingsTab::Mcp => hub
+                        .mcp
+                        .get(hub.selected_row)
+                        .map(|m| format!("/mcp inspect {}", m.id)),
+                    SettingsTab::Skills => hub
+                        .skills
+                        .get(hub.selected_row)
+                        .map(|s| format!("/skill info {}", s.id)),
+                    SettingsTab::Github => Some(
+                        [
+                            "/github connect",
+                            "/github status",
+                            "/github whoami",
+                            "/github set-repo",
+                            "/github disconnect",
+                        ][hub.selected_row.min(4)]
+                        .to_string(),
+                    ),
+                    SettingsTab::Telegram => Some(
+                        [
+                            "/telegram connect",
+                            "/telegram edit",
+                            "/telegram status",
+                            "/telegram disconnect",
+                        ][hub.selected_row.min(3)]
+                        .to_string(),
+                    ),
                     _ => None,
                 };
-                let model_command = matches!(hub.active_tab, SettingsTab::Agents | SettingsTab::Models | SettingsTab::Github | SettingsTab::Mcp | SettingsTab::Skills | SettingsTab::Telegram);
+                let model_command = matches!(
+                    hub.active_tab,
+                    SettingsTab::Agents
+                        | SettingsTab::Models
+                        | SettingsTab::Github
+                        | SettingsTab::Mcp
+                        | SettingsTab::Skills
+                        | SettingsTab::Telegram
+                );
                 if let Some(c) = cmd {
                     keep_hub_loading(state);
                     state.pending_ipc.push(TuiMessage::Submit { input: c });
-                    if !model_command { state.pending_ipc.push(TuiMessage::RequestSettings); }
+                    if !model_command {
+                        state.pending_ipc.push(TuiMessage::RequestSettings);
+                    }
                 }
             }
             _ => {}
@@ -261,7 +350,10 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         if let Some(approve) = answer {
             let request_id = approval.request_id.clone();
             state.modal = ModalState::None;
-            state.pending_ipc.push(TuiMessage::ToolApprovalResponse { request_id, approve });
+            state.pending_ipc.push(TuiMessage::ToolApprovalResponse {
+                request_id,
+                approve,
+            });
             state.promote_tool_approval();
         }
         return false;
@@ -273,7 +365,9 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Esc => {
                 state.modal = ModalState::None;
                 // Cancel = send "n" so pendingPlanTask sees it as rejection
-                state.pending_ipc.push(TuiMessage::Submit { input: "n".to_string() });
+                state.pending_ipc.push(TuiMessage::Submit {
+                    input: "n".to_string(),
+                });
             }
             // Strip horizontal: ←→ navegan las opciones
             KeyCode::Left | KeyCode::Up => {
@@ -302,7 +396,9 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                     };
                     if let Some(mode) = executes_in {
                         state.session.mode = mode;
-                        state.pending_ipc.push(TuiMessage::ModeChange { mode: mode.as_str().to_string() });
+                        state.pending_ipc.push(TuiMessage::ModeChange {
+                            mode: mode.as_str().to_string(),
+                        });
                     }
                     state.pending_ipc.push(TuiMessage::Submit { input });
                 }
@@ -384,7 +480,10 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             KeyCode::Tab => {
                 // Autocompletar con el comando seleccionado
                 let filtered = command_popup::filtered(state);
-                if let Some(cmd) = filtered.get(state.command_popup_selected).map(|cmd| cmd.cmd.to_owned()) {
+                if let Some(cmd) = filtered
+                    .get(state.command_popup_selected)
+                    .map(|cmd| cmd.cmd.to_owned())
+                {
                     state.input.set(&cmd);
                     state.command_popup_selected = 0;
                 }
@@ -396,7 +495,10 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                 // sin necesidad de Tab previo.
                 {
                     let filtered_items = command_popup::filtered(state);
-                    if let Some(selected_cmd) = filtered_items.get(state.command_popup_selected).map(|cmd| cmd.cmd.to_owned()) {
+                    if let Some(selected_cmd) = filtered_items
+                        .get(state.command_popup_selected)
+                        .map(|cmd| cmd.cmd.to_owned())
+                    {
                         state.input.set(&selected_cmd);
                     }
                 }
@@ -444,9 +546,7 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                         } else {
                             state.roster.resolve(arg).map(|a| a.id.clone())
                         };
-                        match target.and_then(|id| {
-                            state.roster.resolve(&id).map(|_| id)
-                        }) {
+                        match target.and_then(|id| state.roster.resolve(&id).map(|_| id)) {
                             Some(id) => {
                                 state.ficha_agent = Some(id);
                                 state.active_tab = TabId::Swarm;
@@ -461,7 +561,10 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                     "/quit" | "/exit" => {
                         return true; // app.rs envía TuiMessage::Exit
                     }
-                    "/mode" if arg.is_empty() || matches!(arg, "plan" | "approval" | "aprobación" | "auto") => {
+                    "/mode"
+                        if arg.is_empty()
+                            || matches!(arg, "plan" | "approval" | "aprobación" | "auto") =>
+                    {
                         let new_mode = if arg.is_empty() {
                             state.session.mode.next()
                         } else {
@@ -488,10 +591,10 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                     "/layout" => {
                         if let Some(tab) = TabId::from_name(arg) {
                             state.active_tab = tab;
-                        } else if let Ok(n) = arg.parse::<u8>() {
-                            if let Some(tab) = TabId::from_num(n) {
-                                state.active_tab = tab;
-                            }
+                        } else if let Ok(n) = arg.parse::<u8>()
+                            && let Some(tab) = TabId::from_num(n)
+                        {
+                            state.active_tab = tab;
                         }
                         // Cambiar de vista a mano rompe el auto-routing: el
                         // usuario acaba de decir dónde quiere estar.
@@ -591,10 +694,12 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             state.pending_ipc.push(TuiMessage::RequestSettings);
         }
         // Teclas 1-5 cambian de tab (solo cuando no se está escribiendo)
-        (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='5')) if state.input.value().is_empty() && !state.history_nav_mode => {
+        (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='5'))
+            if state.input.value().is_empty() && !state.history_nav_mode =>
+        {
             if let Some(tab) = TabId::from_num(n as u8 - b'0') {
                 state.active_tab = tab;
-                state.tab_locked = true;  // inhibe auto-routing hasta siguiente tarea
+                state.tab_locked = true; // inhibe auto-routing hasta siguiente tarea
             }
         }
         (_, KeyCode::Esc) => {
@@ -692,7 +797,9 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                 copy_selected_entry_to_clipboard(state);
             }
         }
-        (m, KeyCode::Char('c')) if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::SHIFT) => {
+        (m, KeyCode::Char('c'))
+            if m.contains(KeyModifiers::CONTROL) && m.contains(KeyModifiers::SHIFT) =>
+        {
             state.pending_copy_request = true;
         }
         (m, KeyCode::Up) if m.contains(KeyModifiers::CONTROL) => {
@@ -718,7 +825,9 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         (_, KeyCode::Up) if state.active_tab == TabId::Review && state.input.value().is_empty() => {
             state.adrs.scroll = state.adrs.scroll.saturating_sub(1);
         }
-        (_, KeyCode::Down) if state.active_tab == TabId::Review && state.input.value().is_empty() => {
+        (_, KeyCode::Down)
+            if state.active_tab == TabId::Review && state.input.value().is_empty() =>
+        {
             state.adrs.scroll += 1;
         }
         (_, KeyCode::Up) if state.active_tab == TabId::Plan && state.input.value().is_empty() => {
@@ -730,20 +839,25 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         (_, KeyCode::Up) if state.active_tab == TabId::Swarm && state.input.value().is_empty() => {
             state.dashboard_scroll = state.dashboard_scroll.saturating_sub(1);
         }
-        (_, KeyCode::Down) if state.active_tab == TabId::Swarm && state.input.value().is_empty() => {
+        (_, KeyCode::Down)
+            if state.active_tab == TabId::Swarm && state.input.value().is_empty() =>
+        {
             state.dashboard_scroll += 1;
         }
         (_, KeyCode::Up) if !state.history_nav_mode => state.input.history_up(),
         (_, KeyCode::Down) if !state.history_nav_mode => state.input.history_down(),
         (_, KeyCode::Enter) => {
             // Salir de la pantalla de bienvenida con Enter (input vacío)
-            if state.show_welcome && state.history.entries.is_empty() && state.input.value().is_empty() {
+            if state.show_welcome
+                && state.history.entries.is_empty()
+                && state.input.value().is_empty()
+            {
                 state.show_welcome = false;
             } else if state.history_nav_mode {
-                if let Some(idx) = state.history.selected {
-                    if let Some(entry) = state.history.entries.get(idx) {
-                        state.input.set(&entry.content);
-                    }
+                if let Some(idx) = state.history.selected
+                    && let Some(entry) = state.history.entries.get(idx)
+                {
+                    state.input.set(&entry.content);
                 }
                 state.history_nav_mode = false;
             } else {
@@ -772,10 +886,14 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             }
         }
         // Navegar entre archivos con diff en Code tab ([ y ])
-        (_, KeyCode::Char('[')) if state.active_tab == TabId::Code && state.input.value().is_empty() => {
+        (_, KeyCode::Char('['))
+            if state.active_tab == TabId::Code && state.input.value().is_empty() =>
+        {
             state.diff.select_relative(-1);
         }
-        (_, KeyCode::Char(']')) if state.active_tab == TabId::Code && state.input.value().is_empty() => {
+        (_, KeyCode::Char(']'))
+            if state.active_tab == TabId::Code && state.input.value().is_empty() =>
+        {
             state.diff.select_relative(1);
         }
         // Navegar entre ADRs en Review tab ([ y ])
@@ -787,7 +905,8 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         }
         (_, KeyCode::Char(']')) if state.active_tab == TabId::Review => {
             if !state.adrs.entries.is_empty() {
-                state.adrs.selected = (state.adrs.selected + 1).min(state.adrs.entries.len().saturating_sub(1));
+                state.adrs.selected =
+                    (state.adrs.selected + 1).min(state.adrs.entries.len().saturating_sub(1));
                 state.adrs.scroll = 0;
             }
         }
@@ -798,7 +917,8 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         }
         // Un atajo Ctrl+letra sin asignar no es texto: no se inserta en el input.
         // (AltGr llega como CONTROL|ALT en algunos layouts y sí escribe.)
-        (m, KeyCode::Char(_)) if m.contains(KeyModifiers::CONTROL) && !m.contains(KeyModifiers::ALT) => {}
+        (m, KeyCode::Char(_))
+            if m.contains(KeyModifiers::CONTROL) && !m.contains(KeyModifiers::ALT) => {}
         // Tipear un carácter siempre sale del modo nav y escribe en el input
         (_, KeyCode::Char(c)) => {
             state.history_nav_mode = false;
@@ -854,8 +974,11 @@ fn activate_provider(state: &mut AppState, target: &ProviderTarget, edit_key: bo
             title: format!("API key · {}", target.name),
             fields: vec![ModalField {
                 key: "api_key".to_string(),
-                label: if target.needs_key { format!("Clave de {}", target.name) }
-                    else { "Nueva API key (vacío conserva actual)".to_string() },
+                label: if target.needs_key {
+                    format!("Clave de {}", target.name)
+                } else {
+                    "Nueva API key (vacío conserva actual)".to_string()
+                },
                 kind: ModalFieldKind::Secret,
                 required: target.needs_key,
                 ..Default::default()
@@ -864,7 +987,9 @@ fn activate_provider(state: &mut AppState, target: &ProviderTarget, edit_key: bo
             cursors: vec![0],
             focused: 0,
             errors: vec![false],
-            action: Some(ModalAction::ProviderActivate { provider_id: target.id.clone() }),
+            action: Some(ModalAction::ProviderActivate {
+                provider_id: target.id.clone(),
+            }),
             return_to: hub,
         });
         return;
@@ -911,9 +1036,11 @@ fn handle_dashboard_key(
         state.selection = None;
         return true;
     }
-    if typing && modifiers.contains(KeyModifiers::ALT)
+    if typing
+        && modifiers.contains(KeyModifiers::ALT)
         && state.dashboard.office.selected.is_some()
-        && matches!(code, KeyCode::Char('e' | 'E') | KeyCode::End) {
+        && matches!(code, KeyCode::Char('e' | 'E') | KeyCode::End)
+    {
         return true;
     }
     if typing {
@@ -921,7 +1048,9 @@ fn handle_dashboard_key(
     }
     let alt = modifiers.contains(KeyModifiers::ALT);
     match code {
-        KeyCode::Char('e') | KeyCode::Char('E') if alt && state.dashboard.office.selected.is_some() => {
+        KeyCode::Char('e') | KeyCode::Char('E')
+            if alt && state.dashboard.office.selected.is_some() =>
+        {
             state.dashboard.office.expanded = !state.dashboard.office.expanded;
             true
         }
@@ -957,7 +1086,9 @@ fn handle_dashboard_key(
             }
             if state.dashboard.halt_confirm {
                 state.dashboard.halt_confirm = false;
-                state.pending_ipc.push(TuiMessage::Submit { input: "/halt".to_string() });
+                state.pending_ipc.push(TuiMessage::Submit {
+                    input: "/halt".to_string(),
+                });
                 return true;
             }
             // Una tarea interrumpida es la acción más urgente del panel, y solo
@@ -967,22 +1098,24 @@ fn handle_dashboard_key(
                 confirm_or_send_task_resume(state);
                 return true;
             }
-            if !has_pending_confirm(state) {
-                if let Some(worker) = state.dashboard.office.selected.clone() {
-                    state.focused_worker = Some(crate::widgets::office::code_worker(state, &worker));
-                    state.active_tab = TabId::Code;
-                    state.tab_locked = true;
-                    state.history_nav_mode = false;
-                    state.history_hscroll = 0;
-                    state.show_welcome = false;
-                    return true;
-                }
+            if !has_pending_confirm(state)
+                && let Some(worker) = state.dashboard.office.selected.clone()
+            {
+                state.focused_worker = Some(crate::widgets::office::code_worker(state, &worker));
+                state.active_tab = TabId::Code;
+                state.tab_locked = true;
+                state.history_nav_mode = false;
+                state.history_hscroll = 0;
+                state.show_welcome = false;
+                return true;
             }
             if state.session.mode == ReplMode::Plan
                 && state.checkpoints.selected.is_none()
                 && !state.dashboard.halt.active
             {
-                state.pending_ipc.push(TuiMessage::Submit { input: "/approve auto".to_string() });
+                state.pending_ipc.push(TuiMessage::Submit {
+                    input: "/approve auto".to_string(),
+                });
                 return true;
             }
             confirm_or_send_dashboard_rollback(state);
@@ -992,19 +1125,25 @@ fn handle_dashboard_key(
         KeyCode::Char('a') | KeyCode::Char('A')
             if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
         {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState { action: ReviewAction::Approve });
+            state.modal = ModalState::ReviewConfirm(ReviewConfirmState {
+                action: ReviewAction::Approve,
+            });
             true
         }
         KeyCode::Char('r') | KeyCode::Char('R')
             if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
         {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState { action: ReviewAction::Reject });
+            state.modal = ModalState::ReviewConfirm(ReviewConfirmState {
+                action: ReviewAction::Reject,
+            });
             true
         }
         KeyCode::Char('m') | KeyCode::Char('M')
             if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
         {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState { action: ReviewAction::Modify });
+            state.modal = ModalState::ReviewConfirm(ReviewConfirmState {
+                action: ReviewAction::Modify,
+            });
             true
         }
         KeyCode::Char('h') | KeyCode::Char('H') if alt && state.session.mode == ReplMode::Auto => {
@@ -1060,10 +1199,13 @@ fn handle_immersive_layout_key(
         // agentes hablando a la vez, ver el de uno es la diferencia entre
         // entender el enjambre y leer ruido.
         KeyCode::Char('f') if !state.ficha_agent.is_some() => {
-            let candidato = state
-                .focused_worker
-                .clone()
-                .or_else(|| state.thought.visibles().last().map(|e| e.agent().to_string()));
+            let candidato = state.focused_worker.clone().or_else(|| {
+                state
+                    .thought
+                    .visibles()
+                    .last()
+                    .map(|e| e.agent().to_string())
+            });
             if let Some(agent) = candidato {
                 state.thought.alternar_filtro(&agent);
                 let msg = match &state.thought.filtro {
@@ -1088,15 +1230,21 @@ fn handle_immersive_layout_key(
         }
         KeyCode::Enter if state.dashboard.halt_confirm => {
             state.dashboard.halt_confirm = false;
-            state.pending_ipc.push(TuiMessage::Submit { input: "/halt".to_string() });
+            state.pending_ipc.push(TuiMessage::Submit {
+                input: "/halt".to_string(),
+            });
             true
         }
         KeyCode::Enter if state.checkpoints.selected.is_some() => {
             confirm_or_send_dashboard_rollback(state);
             true
         }
-        KeyCode::Enter if state.active_tab == TabId::Plan && state.session.mode == ReplMode::Plan => {
-            state.pending_ipc.push(TuiMessage::Submit { input: "/approve auto".to_string() });
+        KeyCode::Enter
+            if state.active_tab == TabId::Plan && state.session.mode == ReplMode::Plan =>
+        {
+            state.pending_ipc.push(TuiMessage::Submit {
+                input: "/approve auto".to_string(),
+            });
             true
         }
         KeyCode::Char('h') | KeyCode::Char('H') if alt && state.session.mode == ReplMode::Auto => {
@@ -1161,7 +1309,9 @@ fn confirm_or_send_task_resume(state: &mut AppState) {
         // El aviso se consumió. Si el resume falla, Bun vuelve a emitir
         // `resume_available` y el badge reaparece.
         state.dashboard.resume = None;
-        state.pending_ipc.push(TuiMessage::TaskResume { task_id: resume.task_id });
+        state.pending_ipc.push(TuiMessage::TaskResume {
+            task_id: resume.task_id,
+        });
     } else {
         state.dashboard.resume_confirm = true;
     }
@@ -1178,11 +1328,16 @@ fn move_checkpoint_selection(state: &mut AppState, delta: isize) {
         return;
     }
     let len = state.checkpoints.entries.len();
-    let current = state.checkpoints.selected.unwrap_or_else(|| len.saturating_sub(1));
+    let current = state
+        .checkpoints
+        .selected
+        .unwrap_or_else(|| len.saturating_sub(1));
     let next = if delta.is_negative() {
         current.saturating_sub(delta.unsigned_abs())
     } else {
-        current.saturating_add(delta as usize).min(len.saturating_sub(1))
+        current
+            .saturating_add(delta as usize)
+            .min(len.saturating_sub(1))
     };
     state.checkpoints.selected = Some(next);
     clear_pending_confirm(state);
@@ -1192,14 +1347,14 @@ fn confirm_or_send_dashboard_rollback(state: &mut AppState) {
     if state.checkpoints.entries.is_empty() {
         return;
     }
-    if state.checkpoints.selected.is_none() {
-        if let Some(halt_checkpoint) = state.dashboard.halt.checkpoint_id.as_deref() {
-            state.checkpoints.selected = state
-                .checkpoints
-                .entries
-                .iter()
-                .position(|checkpoint| checkpoint.id == halt_checkpoint);
-        }
+    if state.checkpoints.selected.is_none()
+        && let Some(halt_checkpoint) = state.dashboard.halt.checkpoint_id.as_deref()
+    {
+        state.checkpoints.selected = state
+            .checkpoints
+            .entries
+            .iter()
+            .position(|checkpoint| checkpoint.id == halt_checkpoint);
     }
     let idx = state
         .checkpoints
@@ -1210,7 +1365,9 @@ fn confirm_or_send_dashboard_rollback(state: &mut AppState) {
     };
     let checkpoint_id = checkpoint.id.clone();
     if state.dashboard.rollback_confirm_checkpoint.as_deref() == Some(checkpoint_id.as_str()) {
-        state.pending_ipc.push(TuiMessage::Rollback { checkpoint_id });
+        state
+            .pending_ipc
+            .push(TuiMessage::Rollback { checkpoint_id });
         state.dashboard.rollback_confirm_checkpoint = None;
     } else {
         state.checkpoints.selected = Some(idx);
@@ -1221,8 +1378,14 @@ fn confirm_or_send_dashboard_rollback(state: &mut AppState) {
 pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
     if let ModalState::Settings(hub) = &mut state.modal {
         match mouse.kind {
-            MouseEventKind::ScrollUp => { hub.move_row(-1); return; }
-            MouseEventKind::ScrollDown => { hub.move_row(1); return; }
+            MouseEventKind::ScrollUp => {
+                hub.move_row(-1);
+                return;
+            }
+            MouseEventKind::ScrollDown => {
+                hub.move_row(1);
+                return;
+            }
             _ => {}
         }
     }
@@ -1230,20 +1393,26 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
         MouseEventKind::ScrollUp if state.active_tab == TabId::Mesa && !state.history_nav_mode => {
             state.history.scroll = state.history.scroll.saturating_sub(3);
         }
-        MouseEventKind::ScrollDown if state.active_tab == TabId::Mesa && !state.history_nav_mode => {
+        MouseEventKind::ScrollDown
+            if state.active_tab == TabId::Mesa && !state.history_nav_mode =>
+        {
             state.history.scroll = state.history.scroll.saturating_add(3);
         }
         MouseEventKind::ScrollUp if state.active_tab == TabId::Plan => {
             match plan_scroll_target(state, mouse.column, mouse.row) {
                 PlanScrollTarget::Stream => state.plan.scroll = state.plan.scroll.saturating_sub(3),
-                PlanScrollTarget::FileMap => state.filemap.scroll = state.filemap.scroll.saturating_sub(3),
+                PlanScrollTarget::FileMap => {
+                    state.filemap.scroll = state.filemap.scroll.saturating_sub(3)
+                }
                 PlanScrollTarget::Adr => state.adrs.scroll = state.adrs.scroll.saturating_sub(3),
             }
         }
         MouseEventKind::ScrollDown if state.active_tab == TabId::Plan => {
             match plan_scroll_target(state, mouse.column, mouse.row) {
                 PlanScrollTarget::Stream => state.plan.scroll = state.plan.scroll.saturating_add(3),
-                PlanScrollTarget::FileMap => state.filemap.scroll = state.filemap.scroll.saturating_add(3),
+                PlanScrollTarget::FileMap => {
+                    state.filemap.scroll = state.filemap.scroll.saturating_add(3)
+                }
                 PlanScrollTarget::Adr => state.adrs.scroll = state.adrs.scroll.saturating_add(3),
             }
         }
@@ -1274,108 +1443,112 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
             move_history_selection(state, 1);
         }
         MouseEventKind::Down(MouseButton::Left) => {
-            if let Some(action) = state.hit_map.hit(mouse.column, mouse.row).map(|r| r.action.clone()) {
-                if handle_hit_action(state, action) {
+            if let Some(action) = state
+                .hit_map
+                .hit(mouse.column, mouse.row)
+                .map(|r| r.action.clone())
+                && handle_hit_action(state, action)
+            {
+                state.selection = None;
+                return;
+            }
+            if state.active_tab == TabId::Swarm
+                && let Some(area) = screen_rect_from_size(current_terminal_size())
+            {
+                let area = crate::renderer::layout_for_state(area, state).content;
+                if let Some(checkpoint_idx) =
+                    dashboard_layout::checkpoint_at(state, area, mouse.column, mouse.row)
+                {
+                    state.checkpoints.selected = Some(checkpoint_idx);
+                    state.dashboard.rollback_confirm_checkpoint = None;
                     state.selection = None;
                     return;
                 }
-            }
-            if state.active_tab == TabId::Swarm {
-                if let Some(area) = screen_rect_from_size(current_terminal_size()) {
-                    let area = crate::renderer::layout_for_state(area, state).content;
-                    if let Some(checkpoint_idx) = dashboard_layout::checkpoint_at(state, area, mouse.column, mouse.row) {
-                        state.checkpoints.selected = Some(checkpoint_idx);
-                        state.dashboard.rollback_confirm_checkpoint = None;
-                        state.selection = None;
-                        return;
-                    }
-                    if let Some(worker) = dashboard_layout::worker_at(state, area, mouse.column, mouse.row) {
-                        crate::widgets::office::select(state, worker);
-                        state.selection = None;
-                        return;
-                    }
+                if let Some(worker) =
+                    dashboard_layout::worker_at(state, area, mouse.column, mouse.row)
+                {
+                    crate::widgets::office::select(state, worker);
+                    state.selection = None;
+                    return;
                 }
             }
             // Click en la fila del tabbar. El tabbar va justo debajo del header,
             // cuya altura es configurable (1-5), así que su fila se deriva del
             // layout y no de una constante.
-            if state.active_tab != TabId::Swarm {
-                if let Some(tab) = tabbar_click(state, current_terminal_size(), mouse.column, mouse.row) {
-                    state.active_tab = tab;
-                    if tab != TabId::Mesa {
-                        state.history_nav_mode = false;
-                        state.history_hscroll = 0;
-                    }
-                    state.show_welcome = false;
-                    state.selection = None;
-                    return;
+            if state.active_tab != TabId::Swarm
+                && let Some(tab) =
+                    tabbar_click(state, current_terminal_size(), mouse.column, mouse.row)
+            {
+                state.active_tab = tab;
+                if tab != TabId::Mesa {
+                    state.history_nav_mode = false;
+                    state.history_hscroll = 0;
                 }
+                state.show_welcome = false;
+                state.selection = None;
+                return;
             }
             let history_area = content_rect_from_size(state, current_terminal_size());
-            if state.active_tab == TabId::Mesa {
-                if let Some(area) = history_area {
-                    if let Some(entry_idx) = history::entry_at_y(state, area, mouse.row) {
-                        persist_hscroll_for_selected(state);
-                        state.history_nav_mode = true;
-                        state.history.selected = Some(entry_idx);
-                        state.history.scroll = 0;
-                        restore_hscroll_for_selected(state);
-                        state.selection = None;
-                        // No `return`: the same press may start a drag. A click only picks the entry; a drag
-                        // selects text, as in every other view (it used to be impossible in MESA).
-                    }
-                }
+            if state.active_tab == TabId::Mesa
+                && let Some(area) = history_area
+                && let Some(entry_idx) = history::entry_at_y(state, area, mouse.row)
+            {
+                persist_hscroll_for_selected(state);
+                state.history_nav_mode = true;
+                state.history.selected = Some(entry_idx);
+                state.history.scroll = 0;
+                restore_hscroll_for_selected(state);
+                state.selection = None;
+                // No `return`: the same press may start a drag. A click only picks the entry; a drag
+                // selects text, as in every other view (it used to be impossible in MESA).
             }
             // Iniciar selección de texto si el click está en el área de contenido
-            if let Some(area) = content_rect_from_size(state, current_terminal_size()) {
-                if rect_contains(area, mouse.column, mouse.row) {
-                    state.selection = Some(Selection {
-                        anchor: (mouse.column, mouse.row),
-                        cursor: (mouse.column, mouse.row),
-                        active: true,
-                    });
-                }
+            if let Some(area) = content_rect_from_size(state, current_terminal_size())
+                && rect_contains(area, mouse.column, mouse.row)
+            {
+                state.selection = Some(Selection {
+                    anchor: (mouse.column, mouse.row),
+                    cursor: (mouse.column, mouse.row),
+                    active: true,
+                });
             }
         }
         MouseEventKind::Drag(MouseButton::Left) => {
-            if let Some(ref mut sel) = state.selection {
-                if sel.active {
-                    sel.cursor = (mouse.column, mouse.row);
-                    return;
-                }
-            }
-            if update_active_split_drag(state, mouse.column, mouse.row) {
+            if let Some(ref mut sel) = state.selection
+                && sel.active
+            {
+                sel.cursor = (mouse.column, mouse.row);
                 return;
             }
+            if update_active_split_drag(state, mouse.column, mouse.row) {}
         }
         MouseEventKind::Up(MouseButton::Left) => {
             state.panels.end_drag();
-            if let Some(ref mut sel) = state.selection {
-                if sel.active {
-                    sel.active = false;
-                    // A press and release on the same cell is a click, not a selection: nothing to copy.
-                    if sel.anchor == sel.cursor {
-                        state.selection = None;
-                    } else {
-                        state.pending_copy_request = true;
-                    }
+            if let Some(ref mut sel) = state.selection
+                && sel.active
+            {
+                sel.active = false;
+                // A press and release on the same cell is a click, not a selection: nothing to copy.
+                if sel.anchor == sel.cursor {
+                    state.selection = None;
+                } else {
+                    state.pending_copy_request = true;
                 }
             }
         }
         MouseEventKind::Down(MouseButton::Right) => {
             let history_area = content_rect_from_size(state, current_terminal_size());
-            if state.active_tab == TabId::Mesa {
-                if let Some(area) = history_area {
-                    if let Some(entry_idx) = history::entry_at_y(state, area, mouse.row) {
-                        persist_hscroll_for_selected(state);
-                        state.history.selected = Some(entry_idx);
-                        state.history.scroll = 0;
-                        restore_hscroll_for_selected(state);
-                        if let Some(entry) = state.history.entries.get(entry_idx) {
-                            state.input.set(&entry.content);
-                            state.history_nav_mode = false;
-                        }
-                    }
+            if state.active_tab == TabId::Mesa
+                && let Some(area) = history_area
+                && let Some(entry_idx) = history::entry_at_y(state, area, mouse.row)
+            {
+                persist_hscroll_for_selected(state);
+                state.history.selected = Some(entry_idx);
+                state.history.scroll = 0;
+                restore_hscroll_for_selected(state);
+                if let Some(entry) = state.history.entries.get(entry_idx) {
+                    state.input.set(&entry.content);
+                    state.history_nav_mode = false;
                 }
             }
         }
@@ -1395,7 +1568,10 @@ fn handle_hit_action(state: &mut AppState, action: HitAction) -> bool {
         }
         HitAction::Custom(ref id) if id.starts_with("office:select:") => {
             let name = id.trim_start_matches("office:select:");
-            if crate::widgets::office::agents(state).iter().any(|a| a.worker.name == name) {
+            if crate::widgets::office::agents(state)
+                .iter()
+                .any(|a| a.worker.name == name)
+            {
                 crate::widgets::office::select(state, name.to_string());
             }
             true
@@ -1426,17 +1602,27 @@ fn handle_hit_action(state: &mut AppState, action: HitAction) -> bool {
             false
         }
         HitAction::Custom(ref id) if id.starts_with("settings:") => {
-            if id == "settings:noop" { return true; }
+            if id == "settings:noop" {
+                return true;
+            }
             if let Some(action) = id.strip_prefix("settings:skill:") {
-                let code = match action { "add" => KeyCode::Char('a'), "info" => KeyCode::Enter, "toggle" => KeyCode::Char(' '), _ => return false };
+                let code = match action {
+                    "add" => KeyCode::Char('a'),
+                    "info" => KeyCode::Enter,
+                    "toggle" => KeyCode::Char(' '),
+                    _ => return false,
+                };
                 handle_key_event(state, KeyEvent::new(code, KeyModifiers::NONE));
                 return true;
             }
             if let Some(action) = id.strip_prefix("settings:mcp:") {
                 let code = match action {
-                    "add" => KeyCode::Char('a'), "load" => KeyCode::Char('l'),
-                    "inspect" => KeyCode::Enter, "test" => KeyCode::Char('t'),
-                    "toggle" => KeyCode::Char(' '), "remove" => KeyCode::Char('d'),
+                    "add" => KeyCode::Char('a'),
+                    "load" => KeyCode::Char('l'),
+                    "inspect" => KeyCode::Enter,
+                    "test" => KeyCode::Char('t'),
+                    "toggle" => KeyCode::Char(' '),
+                    "remove" => KeyCode::Char('d'),
                     _ => return false,
                 };
                 handle_key_event(state, KeyEvent::new(code, KeyModifiers::NONE));
@@ -1458,23 +1644,23 @@ fn handle_hit_action(state: &mut AppState, action: HitAction) -> bool {
                 if let ModalState::Settings(hub) = &mut state.modal {
                     hub.active_tab = match tab_name {
                         "Providers" => SettingsTab::Providers,
-                        "Modelos"   => SettingsTab::Models,
-                        "Agentes"   => SettingsTab::Agents,
-                        "MCP"       => SettingsTab::Mcp,
-                        "Skills"    => SettingsTab::Skills,
-                        "GitHub"    => SettingsTab::Github,
-                        "Telegram"  => SettingsTab::Telegram,
-                        _           => hub.active_tab,
+                        "Modelos" => SettingsTab::Models,
+                        "Agentes" => SettingsTab::Agents,
+                        "MCP" => SettingsTab::Mcp,
+                        "Skills" => SettingsTab::Skills,
+                        "GitHub" => SettingsTab::Github,
+                        "Telegram" => SettingsTab::Telegram,
+                        _ => hub.active_tab,
                     };
                     hub.selected_row = 0;
                 }
                 return true;
             }
             if let Some(row_str) = id.strip_prefix("settings:row:") {
-                if let Ok(row) = row_str.parse::<usize>() {
-                    if let ModalState::Settings(hub) = &mut state.modal {
-                        hub.select_row(row);
-                    }
+                if let Ok(row) = row_str.parse::<usize>()
+                    && let ModalState::Settings(hub) = &mut state.modal
+                {
+                    hub.select_row(row);
                 }
                 return true;
             }
@@ -1519,24 +1705,15 @@ fn update_active_split_drag(state: &mut AppState, col: u16, row: u16) -> bool {
         }
         "code:main" | "plan:main" | "review:main" => percent_from_x(content_area, col),
         "code:workers" => {
-            let right = right_split_area(
-                content_area,
-                state.panels.code_main_percent,
-            );
+            let right = right_split_area(content_area, state.panels.code_main_percent);
             percent_from_y(right, row)
         }
         "plan:right" => {
-            let right = right_split_area(
-                content_area,
-                state.panels.plan_main_percent,
-            );
+            let right = right_split_area(content_area, state.panels.plan_main_percent);
             percent_from_y(right, row)
         }
         "review:right" => {
-            let right = right_split_area(
-                content_area,
-                state.panels.review_main_percent,
-            );
+            let right = right_split_area(content_area, state.panels.review_main_percent);
             percent_from_y(right, row)
         }
         _ => return false,
@@ -1591,7 +1768,11 @@ fn plan_scroll_target(state: &AppState, col: u16, row: u16) -> PlanScrollTarget 
     );
     let (cols, _) = split_panes(content_area, &main_split);
 
-    if cols.first().copied().is_some_and(|rect| rect_contains(rect, col, row)) {
+    if cols
+        .first()
+        .copied()
+        .is_some_and(|rect| rect_contains(rect, col, row))
+    {
         return PlanScrollTarget::Stream;
     }
 
@@ -1606,10 +1787,18 @@ fn plan_scroll_target(state: &AppState, col: u16, row: u16) -> PlanScrollTarget 
         ],
     );
     let (rows, _) = split_panes(right, &right_split);
-    if rows.first().copied().is_some_and(|rect| rect_contains(rect, col, row)) {
+    if rows
+        .first()
+        .copied()
+        .is_some_and(|rect| rect_contains(rect, col, row))
+    {
         return PlanScrollTarget::FileMap;
     }
-    if rows.get(1).copied().is_some_and(|rect| rect_contains(rect, col, row)) {
+    if rows
+        .get(1)
+        .copied()
+        .is_some_and(|rect| rect_contains(rect, col, row))
+    {
         return PlanScrollTarget::Adr;
     }
 
@@ -1649,7 +1838,12 @@ fn screen_rect_from_size(size: Option<(u16, u16)>) -> Option<crate::term::Rect> 
 /// `tab_at_col` mira únicamente la columna: sin comprobar la fila, un clic en
 /// cualquier punto de una vista cuya columna coincidiera con una pestaña
 /// cambiaba de pantalla.
-fn tabbar_click(state: &AppState, size: Option<(u16, u16)>, column: u16, row: u16) -> Option<TabId> {
+fn tabbar_click(
+    state: &AppState,
+    size: Option<(u16, u16)>,
+    column: u16,
+    row: u16,
+) -> Option<TabId> {
     let area = screen_rect_from_size(size)?;
     let tabbar = layout_areas(area, &state.panels).tabbar;
     if tabbar.h == 0 || row < tabbar.y || row >= tabbar.bottom() {
@@ -1678,7 +1872,9 @@ fn move_history_selection(state: &mut AppState, delta: isize) {
     let next = if delta.is_negative() {
         current.saturating_sub(delta.unsigned_abs())
     } else {
-        current.saturating_add(delta as usize).min(len.saturating_sub(1))
+        current
+            .saturating_add(delta as usize)
+            .min(len.saturating_sub(1))
     };
 
     state.history.selected = Some(next);
@@ -1722,18 +1918,352 @@ fn copy_selected_entry_to_clipboard(state: &mut AppState) {
     #[cfg(test)]
     {
         let _ = entry;
-        return;
     }
 
     #[cfg(not(test))]
     {
-        state.clipboard_notice = Some((match clipboard::copy_text(&entry.content) {
-            Ok(()) => "✓ entrada copiada".to_string(),
-            Err(e) => format!("✗ no se pudo copiar: {e}"),
-        }, std::time::Instant::now()));
+        state.clipboard_notice = Some((
+            match clipboard::copy_text(&entry.content) {
+                Ok(()) => "✓ entrada copiada".to_string(),
+                Err(e) => format!("✗ no se pudo copiar: {e}"),
+            },
+            std::time::Instant::now(),
+        ));
     }
 }
 
+// ── Clipboard paste (Ctrl+V directo al portapapeles del sistema) ─────────────
+
+#[cfg(not(test))]
+fn paste_from_clipboard(state: &mut AppState) {
+    let notice = |state: &mut AppState, text: String| {
+        state.clipboard_notice = Some((text, std::time::Instant::now()));
+    };
+    // Text first; a screenshot on the clipboard has no text, so it falls to the image.
+    match Clipboard::new().and_then(|mut cb| cb.get_text()) {
+        Ok(text) if !text.is_empty() => {
+            let n = text.chars().count();
+            handle_paste_event(state, text);
+            notice(state, format!("✓ pegado ({n} caracteres)"));
+        }
+        _ => match clipboard::paste_image() {
+            Ok(token) => {
+                handle_paste_event(state, format!("{token} "));
+                notice(state, "✓ imagen adjunta: se envía con el mensaje".into());
+            }
+            Err(e) => notice(state, format!("✗ nada que pegar: {e}")),
+        },
+    }
+}
+
+#[cfg(test)]
+fn paste_from_clipboard(_state: &mut AppState) {}
+
+// ── Paste event (bracketed paste o Ctrl+V desde terminal) ────────────────────
+
+pub fn handle_paste_event(state: &mut AppState, text: String) {
+    // A file dragged into the terminal arrives as its path: an image is attached, not typed.
+    let text = match (&state.modal, crate::clipboard::image_path_token(&text)) {
+        (ModalState::None, Some(token)) => format!("{token} "),
+        _ => text,
+    };
+    // Si hay un modal de config abierto, pega en el campo de texto/secreto enfocado
+    if let ModalState::Config(modal) = &mut state.modal {
+        let focused = state.modal_focused;
+        if modal
+            .fields
+            .get(focused)
+            .map(|f| f.kind != ModalFieldKind::Select)
+            .unwrap_or(false)
+            && let Some(val) = modal.values.get_mut(focused)
+        {
+            // Filtra saltos de línea y caracteres de control para campos de texto/secreto
+            let clean: String = text
+                .chars()
+                .filter(|c| !c.is_control() || *c == ' ')
+                .collect();
+            val.push_str(&clean);
+        }
+        return;
+    }
+
+    // Sin modal → pega en el input principal carácter a carácter
+    for c in text.chars() {
+        if c == '\n' || c == '\r' {
+            continue; // no submittear al pegar
+        }
+        state.input.insert(c);
+    }
+}
+
+// ── Modal de configuración ────────────────────────────────────────────────────
+
+fn handle_config_modal_key(state: &mut AppState, code: KeyCode) {
+    let ModalState::Config(modal) = &mut state.modal else {
+        return;
+    };
+    let n = modal.fields.len();
+    if n == 0 {
+        return;
+    }
+
+    match code {
+        KeyCode::Esc => {
+            let ModalState::Config(modal) = &state.modal else {
+                return;
+            };
+            // Modal local de la TUI: no hay nadie en Bun esperando un `modal_cancel`.
+            if modal.action.is_some() {
+                close_to_settings_hub(state, false);
+                return;
+            }
+            let command = modal.command.clone();
+            close_to_settings_hub(state, false);
+            state.pending_ipc.push(TuiMessage::ModalCancel { command });
+        }
+        // Tab/BackTab siempre cambian de campo
+        KeyCode::Tab => {
+            state.modal_focused = (state.modal_focused + 1) % n;
+        }
+        KeyCode::BackTab => {
+            state.modal_focused = (state.modal_focused + n.saturating_sub(1)) % n;
+        }
+        // ↑↓ navegan opciones en Select; en Text/Secret cambian de campo
+        KeyCode::Up => {
+            let focused = state.modal_focused;
+            if is_select_field(state, focused) {
+                cycle_select(state, focused, -1);
+            } else {
+                state.modal_focused = (state.modal_focused + n.saturating_sub(1)) % n;
+            }
+        }
+        KeyCode::Down => {
+            let focused = state.modal_focused;
+            if is_select_field(state, focused) {
+                cycle_select(state, focused, 1);
+            } else {
+                state.modal_focused = (state.modal_focused + 1) % n;
+            }
+        }
+        // ◄/► también funcionan en Select (alias de ↑↓)
+        KeyCode::Left => {
+            let focused = state.modal_focused;
+            cycle_select(state, focused, -1);
+        }
+        KeyCode::Right => {
+            let focused = state.modal_focused;
+            cycle_select(state, focused, 1);
+        }
+        KeyCode::Enter => {
+            // Validar campos requeridos
+            let ModalState::Config(modal) = &state.modal else {
+                return;
+            };
+            let ok = modal.fields.iter().enumerate().all(|(i, f)| {
+                !f.required || !modal.values.get(i).map(String::is_empty).unwrap_or(true)
+            });
+            if !ok {
+                return;
+            }
+
+            // Modal local: la respuesta va en su propio mensaje IPC. Mandar
+            // `ModalSubmit` aqui dejaria la clave sin destino, porque en Bun no
+            // hay ningun `showConfigModal` parked que la escuche.
+            let local_action = {
+                let ModalState::Config(modal) = &state.modal else {
+                    return;
+                };
+                modal.action.clone()
+            };
+            match local_action {
+                Some(ModalAction::ProviderActivate { provider_id }) => {
+                    let api_key = {
+                        let ModalState::Config(modal) = &state.modal else {
+                            return;
+                        };
+                        let raw = modal
+                            .fields
+                            .iter()
+                            .position(|f| f.key == "api_key")
+                            .and_then(|i| modal.values.get(i))
+                            .map(|v| v.trim().to_string())
+                            .unwrap_or_default();
+                        (!raw.is_empty()).then_some(raw)
+                    };
+                    close_to_settings_hub(state, true);
+                    state.pending_ipc.push(TuiMessage::ProviderActivate {
+                        provider_id,
+                        api_key,
+                    });
+                }
+                // Modales de Bun: `command` identifica su handler.
+                None => {
+                    let ModalState::Config(modal) = &mut state.modal else {
+                        return;
+                    };
+                    let command = modal.command.clone();
+                    let values: std::collections::HashMap<String, String> = modal
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| {
+                            (
+                                f.key.clone(),
+                                modal.values.get(i).cloned().unwrap_or_default(),
+                            )
+                        })
+                        .collect();
+                    close_to_settings_hub(state, true);
+                    state
+                        .pending_ipc
+                        .push(TuiMessage::ModalSubmit { command, values });
+                }
+            }
+        }
+        KeyCode::Backspace => {
+            let focused = state.modal_focused;
+            let ModalState::Config(modal) = &mut state.modal else {
+                return;
+            };
+            // Solo campos de texto/secreto — Select usa ◄/►
+            if modal
+                .fields
+                .get(focused)
+                .map(|f| f.kind != ModalFieldKind::Select)
+                .unwrap_or(false)
+                && let Some(val) = modal.values.get_mut(focused)
+            {
+                val.pop();
+            }
+        }
+        KeyCode::Char(c) => {
+            let focused = state.modal_focused;
+            let ModalState::Config(modal) = &mut state.modal else {
+                return;
+            };
+            // Solo campos de texto/secreto — Select usa ◄/►
+            if modal
+                .fields
+                .get(focused)
+                .map(|f| f.kind != ModalFieldKind::Select)
+                .unwrap_or(false)
+                && let Some(val) = modal.values.get_mut(focused)
+            {
+                val.push(c);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_select_field(state: &AppState, field_idx: usize) -> bool {
+    let ModalState::Config(modal) = &state.modal else {
+        return false;
+    };
+    modal
+        .fields
+        .get(field_idx)
+        .map(|f| f.kind == ModalFieldKind::Select)
+        .unwrap_or(false)
+}
+
+/// Avanza (delta=1) o retrocede (delta=-1) la selección de un campo Select.
+/// Actualiza `cursors[field_idx]` como scroll offset para mantener el item visible.
+fn cycle_select(state: &mut AppState, field_idx: usize, delta: isize) {
+    use crate::widgets::config_modal::MAX_VISIBLE_OPTIONS;
+    let ModalState::Config(modal) = &mut state.modal else {
+        return;
+    };
+    let Some(field) = modal.fields.get(field_idx) else {
+        return;
+    };
+    if field.kind != ModalFieldKind::Select {
+        return;
+    }
+    let Some(opts) = field.options.clone() else {
+        return;
+    };
+    if opts.is_empty() {
+        return;
+    }
+
+    let current = modal.values.get(field_idx).cloned().unwrap_or_default();
+    let cur_idx = opts.iter().position(|o| *o == current).unwrap_or(0);
+    let next_idx = if delta < 0 {
+        if cur_idx == 0 {
+            opts.len() - 1
+        } else {
+            cur_idx - 1
+        }
+    } else {
+        (cur_idx + 1) % opts.len()
+    };
+
+    if let Some(val) = modal.values.get_mut(field_idx) {
+        *val = opts[next_idx].clone();
+    }
+
+    // Ajustar scroll para mantener el item seleccionado visible
+    let scroll = modal.cursors.get(field_idx).copied().unwrap_or(0);
+    let new_scroll = if next_idx < scroll {
+        next_idx
+    } else if next_idx >= scroll + MAX_VISIBLE_OPTIONS {
+        next_idx + 1 - MAX_VISIBLE_OPTIONS
+    } else {
+        scroll
+    };
+    if let Some(s) = modal.cursors.get_mut(field_idx) {
+        *s = new_scroll;
+    }
+}
+
+fn help_text(state: &AppState) -> String {
+    let commands = state
+        .command_menu
+        .iter()
+        .map(|item| format!("{:<24} {}", item.cmd, item.desc))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "{}\n\nCtrl+S: configuración. Shift+Tab: modo.\n\n{}",
+        commands,
+        "\
+Vistas (tabs)
+═════════════
+1 / /layout enjambre   El enjambre en vivo: tool calls y esperas
+2 / /layout plan       Fases del plan y de quién depende cada una
+3 / /layout mesa        Chat + narración + razonamiento
+4 / /layout codigo      Cambios en código + workers
+5 / /layout revision    Revisión + aprobación
+/auto                  Reactivar navegación automática de layouts
+/welcome               Volver a la pantalla de bienvenida
+/habilidades           Habilidades en Configuración (F2)
+/ficha <agente>        Ficha del especialista: qué puede y qué le falta
+/lupa                 Expandir/contraer detalle de la lupa (Alt+e)
+/directo              Volver al directo de la lupa (Alt+End)
+Alt+↑/↓               Enjambre: seleccionar instancia
+PgUp/PgDn             Desplazar escena o cronología de la lupa
+
+Atajos
+══════
+i                      Ficha del especialista (global)
+f                      Filtrar el stream por agente
+s                      Habilidades del especialista abierto (en la ficha)
+
+Atajos de teclado
+═════════════════
+
+1-5          Cambiar de tab directamente
+Tab          Entrar/salir de modo navegación
+Shift+←/→   Scroll horizontal en la entrada seleccionada
+Ctrl+L       Cargar entrada seleccionada al input
+Ctrl+Y       Copiar entrada seleccionada (OSC 52)
+Ctrl+C       Salir
+Esc          Cancelar / volver al input
+↑↓           Navegar historial o popup de comandos
+"
+    )
+}
 
 #[cfg(test)]
 mod tests {
@@ -1741,19 +2271,38 @@ mod tests {
     fn office_selection_opens_code_and_preserves_confirmation_and_input_priority() {
         let mut state = AppState::default();
         state.active_tab = TabId::Swarm;
-        state.workers.workers.push(crate::state::Worker::new("backend"));
+        state
+            .workers
+            .workers
+            .push(crate::state::Worker::new("backend"));
         handle_key_event(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::ALT));
         assert_eq!(state.dashboard.office.selected.as_deref(), Some("backend"));
         assert_eq!(state.active_tab, TabId::Swarm);
         state.input.set("mensaje");
-        assert!(!handle_dashboard_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, true));
+        assert!(!handle_dashboard_key(
+            &mut state,
+            KeyCode::Enter,
+            KeyModifiers::NONE,
+            true
+        ));
         assert_eq!(state.active_tab, TabId::Swarm);
         state.input.clear();
         state.dashboard.halt_confirm = true;
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
         assert_eq!(state.active_tab, TabId::Swarm);
-        assert!(state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::Submit { input } if input == "/halt")));
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert!(
+            state
+                .pending_ipc
+                .iter()
+                .any(|m| matches!(m, TuiMessage::Submit { input } if input == "/halt"))
+        );
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
         assert_eq!(state.active_tab, TabId::Code);
         assert_eq!(state.focused_worker.as_deref(), Some("backend"));
         state.active_tab = TabId::Swarm;
@@ -1768,7 +2317,9 @@ mod tests {
         let tabbar = layout_areas(screen_rect_from_size(size).unwrap(), &state.panels).tabbar;
 
         // Una columna que cae sobre una pestaña, en la fila del tabbar: cambia.
-        let col = (0..140).find(|c| tabbar::tab_at_col(tabbar, *c, &state).is_some()).unwrap();
+        let col = (0..140)
+            .find(|c| tabbar::tab_at_col(tabbar, *c, &state).is_some())
+            .unwrap();
         assert!(tabbar_click(&state, size, col, tabbar.y).is_some());
 
         // La misma columna en cualquier otra fila (contenido, input, header): no.
@@ -1793,7 +2344,10 @@ mod tests {
 
     fn last_tool_answer(state: &AppState) -> Option<(String, bool)> {
         state.pending_ipc.iter().rev().find_map(|m| match m {
-            TuiMessage::ToolApprovalResponse { request_id, approve } => Some((request_id.clone(), *approve)),
+            TuiMessage::ToolApprovalResponse {
+                request_id,
+                approve,
+            } => Some((request_id.clone(), *approve)),
             _ => None,
         })
     }
@@ -1816,7 +2370,10 @@ mod tests {
     fn enter_authorizes_the_tool_with_the_same_request_id() {
         let mut state = AppState::default();
         ask_tool(&mut state, "r1", "fs_write");
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
         assert!(matches!(state.modal, ModalState::None));
         assert_eq!(last_tool_answer(&state), Some(("r1".to_string(), true)));
     }
@@ -1836,7 +2393,10 @@ mod tests {
     fn typing_does_not_leak_into_the_input_while_the_modal_is_open() {
         let mut state = AppState::default();
         ask_tool(&mut state, "r1", "fs_write");
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
+        );
         assert!(state.input.value().is_empty());
         assert!(matches!(state.modal, ModalState::ToolApproval(_)));
         assert!(last_tool_answer(&state).is_none());
@@ -1847,13 +2407,19 @@ mod tests {
         let mut state = AppState::default();
         ask_tool(&mut state, "r1", "fs_write");
         ask_tool(&mut state, "r2", "fs_edit");
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        );
         assert_eq!(last_tool_answer(&state), Some(("r1".to_string(), true)));
         match &state.modal {
             ModalState::ToolApproval(a) => assert_eq!(a.request_id, "r2"),
             other => panic!("debía mostrarse la segunda: {other:?}"),
         }
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE),
+        );
         assert_eq!(last_tool_answer(&state), Some(("r2".to_string(), false)));
         assert!(matches!(state.modal, ModalState::None));
     }
@@ -1882,12 +2448,18 @@ mod tests {
     fn page_keys_scroll_a_long_gate_without_answering() {
         let mut state = AppState::default();
         ask_tool(&mut state, "g2", "gate");
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+        );
         match &state.modal {
             ModalState::ToolApproval(a) => assert_eq!(a.scroll, 10),
             other => panic!("{other:?}"),
         }
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
+        );
         match &state.modal {
             ModalState::ToolApproval(a) => assert_eq!(a.scroll, 0),
             other => panic!("{other:?}"),
@@ -1917,8 +2489,16 @@ mod tests {
         });
         assert!(matches!(state.modal, ModalState::Config(_)));
         handle_key_event(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-        assert!(matches!(state.modal, ModalState::Settings(_)), "debía volver al hub");
-        assert!(state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::ModalCancel { .. })));
+        assert!(
+            matches!(state.modal, ModalState::Settings(_)),
+            "debía volver al hub"
+        );
+        assert!(
+            state
+                .pending_ipc
+                .iter()
+                .any(|m| matches!(m, TuiMessage::ModalCancel { .. }))
+        );
     }
 
     #[test]
@@ -1948,13 +2528,22 @@ mod tests {
         state.active_tab = TabId::Mesa;
         state.history.scroll = 7;
 
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+        );
         assert_eq!(state.history.scroll, 12);
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
+        );
         assert_eq!(state.history.scroll, 7);
         // Nunca por debajo de cero.
         for _ in 0..5 {
-            handle_key_event(&mut state, KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+            handle_key_event(
+                &mut state,
+                KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
+            );
         }
         assert_eq!(state.history.scroll, 0);
     }
@@ -1965,8 +2554,14 @@ mod tests {
         state.active_tab = TabId::Mesa;
         state.history.scroll = 7;
         state.apply_message(crate::ipc::BunMessage::PlanApprovalRequest);
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
-        assert_eq!(state.history.scroll, 7, "el modal del plan se queda con las teclas");
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+        );
+        assert_eq!(
+            state.history.scroll, 7,
+            "el modal del plan se queda con las teclas"
+        );
     }
 
     #[test]
@@ -1975,7 +2570,10 @@ mod tests {
         handle_key_event(&mut state, KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE));
         assert!(matches!(state.modal, ModalState::Settings(_)));
         ask_tool(&mut state, "r1", "fs_write");
-        assert!(matches!(state.modal, ModalState::Settings(_)), "no debe pisar la configuración");
+        assert!(
+            matches!(state.modal, ModalState::Settings(_)),
+            "no debe pisar la configuración"
+        );
         handle_key_event(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         state.promote_tool_approval();
         assert!(matches!(state.modal, ModalState::ToolApproval(_)));
@@ -1985,7 +2583,11 @@ mod tests {
     fn a_capital_s_is_typed_and_does_not_open_settings() {
         let mut state = AppState::default();
         for c in "TypeScript".chars() {
-            let mods = if c.is_uppercase() { KeyModifiers::SHIFT } else { KeyModifiers::NONE };
+            let mods = if c.is_uppercase() {
+                KeyModifiers::SHIFT
+            } else {
+                KeyModifiers::NONE
+            };
             handle_key_event(&mut state, KeyEvent::new(KeyCode::Char(c), mods));
         }
         assert_eq!(state.input.value(), "TypeScript");
@@ -1996,7 +2598,13 @@ mod tests {
     #[test]
     fn ctrl_shift_s_still_opens_settings() {
         let mut state = AppState::default();
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('S'), KeyModifiers::CONTROL | KeyModifiers::SHIFT));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(
+                KeyCode::Char('S'),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            ),
+        );
         assert!(matches!(state.modal, ModalState::Settings(_)));
     }
 
@@ -2004,35 +2612,85 @@ mod tests {
     fn ctrl_u_clears_the_input_and_unbound_ctrl_keys_are_not_typed() {
         let mut state = AppState::default();
         state.input.set("texto");
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL),
+        );
         assert_eq!(state.input.value(), "texto");
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+        );
         assert_eq!(state.input.value(), "");
     }
 
     #[test]
     fn skills_settings_use_database_ids_for_details_and_toggle() {
-        for (action, expected) in [("info", "/skill info database_id"), ("toggle", "/skill disable database_id"), ("add", "/skill add")] {
+        for (action, expected) in [
+            ("info", "/skill info database_id"),
+            ("toggle", "/skill disable database_id"),
+            ("add", "/skill add"),
+        ] {
             let mut state = AppState::default();
             state.modal = ModalState::Settings(SettingsHubState {
                 active_tab: SettingsTab::Skills,
-                skills: vec![crate::state::SettingsSkill { id: "database_id".into(), name: "Display Name".into(), active: true, ..Default::default() }],
+                skills: vec![crate::state::SettingsSkill {
+                    id: "database_id".into(),
+                    name: "Display Name".into(),
+                    active: true,
+                    ..Default::default()
+                }],
                 ..Default::default()
             });
-            handle_hit_action(&mut state, HitAction::Custom(format!("settings:skill:{action}")));
-            assert!(state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::Submit { input } if input == expected)));
-            assert!(!state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::RequestSettings)));
+            handle_hit_action(
+                &mut state,
+                HitAction::Custom(format!("settings:skill:{action}")),
+            );
+            assert!(
+                state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::Submit { input } if input == expected))
+            );
+            assert!(
+                !state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::RequestSettings))
+            );
         }
     }
 
     #[test]
     fn telegram_settings_expose_all_four_actions() {
-        for (row, expected) in ["/telegram connect", "/telegram edit", "/telegram status", "/telegram disconnect"].iter().enumerate() {
+        for (row, expected) in [
+            "/telegram connect",
+            "/telegram edit",
+            "/telegram status",
+            "/telegram disconnect",
+        ]
+        .iter()
+        .enumerate()
+        {
             let mut state = AppState::default();
-            state.modal = ModalState::Settings(SettingsHubState { active_tab: SettingsTab::Telegram, selected_row: row, ..Default::default() });
+            state.modal = ModalState::Settings(SettingsHubState {
+                active_tab: SettingsTab::Telegram,
+                selected_row: row,
+                ..Default::default()
+            });
             press(&mut state, KeyCode::Enter);
-            assert!(state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::Submit { input } if input == expected)));
-            assert!(!state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::RequestSettings)));
+            assert!(
+                state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::Submit { input } if input == expected))
+            );
+            assert!(
+                !state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::RequestSettings))
+            );
         }
     }
 
@@ -2044,32 +2702,71 @@ mod tests {
             type_text(&mut state, command);
             press(&mut state, KeyCode::Enter);
             assert_eq!(state.session.mode, original);
-            assert!(!state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::ModeChange { .. })));
-            assert!(state.history.entries.iter().any(|entry| entry.content == command));
+            assert!(
+                !state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::ModeChange { .. }))
+            );
+            assert!(
+                state
+                    .history
+                    .entries
+                    .iter()
+                    .any(|entry| entry.content == command)
+            );
         }
     }
 
     #[test]
     fn mcp_settings_buttons_submit_all_supported_actions() {
-        let actions = [("add", "/mcp add"), ("load", "/mcp load"),
-            ("inspect", "/mcp inspect demo"), ("test", "/mcp test demo"),
-            ("toggle", "/mcp disable demo"), ("remove", "/mcp remove demo")];
+        let actions = [
+            ("add", "/mcp add"),
+            ("load", "/mcp load"),
+            ("inspect", "/mcp inspect demo"),
+            ("test", "/mcp test demo"),
+            ("toggle", "/mcp disable demo"),
+            ("remove", "/mcp remove demo"),
+        ];
         for (action, command) in actions {
             let mut state = AppState::default();
             state.modal = ModalState::Settings(SettingsHubState {
                 active_tab: SettingsTab::Mcp,
-                mcp: vec![crate::state::SettingsMcp { id: "demo".to_string(), enabled: true, ..Default::default() }],
+                mcp: vec![crate::state::SettingsMcp {
+                    id: "demo".to_string(),
+                    enabled: true,
+                    ..Default::default()
+                }],
                 ..Default::default()
             });
-            assert!(handle_hit_action(&mut state, HitAction::Custom(format!("settings:mcp:{action}"))));
-            assert!(state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::Submit { input } if input == command)));
-            assert!(!state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::RequestSettings)));
+            assert!(handle_hit_action(
+                &mut state,
+                HitAction::Custom(format!("settings:mcp:{action}"))
+            ));
+            assert!(
+                state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::Submit { input } if input == command))
+            );
+            assert!(
+                !state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::RequestSettings))
+            );
         }
     }
 
     #[test]
     fn github_settings_actions_submit_without_a_stale_refresh() {
-        let actions = ["/github connect", "/github status", "/github whoami", "/github set-repo", "/github disconnect"];
+        let actions = [
+            "/github connect",
+            "/github status",
+            "/github whoami",
+            "/github set-repo",
+            "/github disconnect",
+        ];
         for (row, command) in actions.iter().enumerate() {
             let mut state = AppState::default();
             state.modal = ModalState::Settings(SettingsHubState {
@@ -2077,9 +2774,22 @@ mod tests {
                 selected_row: row,
                 ..Default::default()
             });
-            handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-            assert!(state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::Submit { input } if input == command)));
-            assert!(!state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::RequestSettings)));
+            handle_key_event(
+                &mut state,
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            );
+            assert!(
+                state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::Submit { input } if input == command))
+            );
+            assert!(
+                !state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::RequestSettings))
+            );
         }
     }
 
@@ -2118,12 +2828,7 @@ mod tests {
     fn the_resume_badge_sends_nothing_on_the_first_press() {
         let mut state = state_with_pending_resume();
 
-        let handled = handle_dashboard_key(
-            &mut state,
-            KeyCode::Enter,
-            KeyModifiers::NONE,
-            false,
-        );
+        let handled = handle_dashboard_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, false);
 
         assert!(handled);
         assert!(state.dashboard.resume_confirm, "the first press arms");
@@ -2182,7 +2887,11 @@ mod tests {
 
     // ── Provider + API key desde el hub de settings ────────────────────────────
 
-    fn provider_row(id: &str, has_key: bool, browser_login: bool) -> crate::state::SettingsProvider {
+    fn provider_row(
+        id: &str,
+        has_key: bool,
+        browser_login: bool,
+    ) -> crate::state::SettingsProvider {
         crate::state::SettingsProvider {
             id: id.to_string(),
             name: id.to_string(),
@@ -2192,6 +2901,8 @@ mod tests {
             browser_login,
             models: vec![format!("{id}/default")],
             model_names: Default::default(),
+            loading_model: String::new(),
+            loading_text: String::new(),
         }
     }
 
@@ -2205,12 +2916,15 @@ mod tests {
     }
 
     fn press(state: &mut AppState, code: KeyCode) {
-        handle_key_event(state, KeyEvent {
-            code,
-            modifiers: KeyModifiers::NONE,
-            kind: KeyEventKind::Press,
-            state: crossterm::event::KeyEventState::NONE,
-        });
+        handle_key_event(
+            state,
+            KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+                kind: KeyEventKind::Press,
+                state: crossterm::event::KeyEventState::NONE,
+            },
+        );
     }
 
     fn type_text(state: &mut AppState, text: &str) {
@@ -2228,8 +2942,15 @@ mod tests {
         let mut state = AppState::default();
         state.input.set("/habilidades");
         press(&mut state, KeyCode::Enter);
-        assert!(matches!(&state.modal, ModalState::Settings(hub) if hub.active_tab == SettingsTab::Skills));
-        assert!(state.pending_ipc.iter().any(|message| matches!(message, TuiMessage::RequestSettings)));
+        assert!(
+            matches!(&state.modal, ModalState::Settings(hub) if hub.active_tab == SettingsTab::Skills)
+        );
+        assert!(
+            state
+                .pending_ipc
+                .iter()
+                .any(|message| matches!(message, TuiMessage::RequestSettings))
+        );
         assert!(TabId::from_num(6).is_none());
         assert!(TabId::from_name("taller").is_none());
     }
@@ -2252,7 +2973,10 @@ mod tests {
             crate::renderer::render(&mut canvas, &mut state);
             assert!(canvas.to_text_rows().join("\n").contains("▸ /session new"));
             press(&mut state, KeyCode::Enter);
-            assert_eq!(state.history.entries.last().unwrap().content, "/session new");
+            assert_eq!(
+                state.history.entries.last().unwrap().content,
+                "/session new"
+            );
         }
     }
 
@@ -2260,9 +2984,12 @@ mod tests {
     fn complete_backend_menu_scrolls_to_last_command() {
         let mut state = AppState::default();
         state.input.set("/");
-        state.command_menu = (0..60).map(|i| crate::ipc::IpcCommandMenuItem {
-            cmd: format!("/custom-{i}"), desc: "backend action".into(),
-        }).collect();
+        state.command_menu = (0..60)
+            .map(|i| crate::ipc::IpcCommandMenuItem {
+                cmd: format!("/custom-{i}"),
+                desc: "backend action".into(),
+            })
+            .collect();
         state.command_popup_selected = command_popup::filtered(&state).len() - 1;
         let mut canvas = crate::term::Canvas::new(100, 30);
         crate::renderer::render(&mut canvas, &mut state);
@@ -2279,19 +3006,50 @@ mod tests {
         p.models = vec!["gemini-one".into(), "gemini-two".into()];
         p.model = "gemini-one".into();
         let mut state = hub_state(vec![p]);
-        if let ModalState::Settings(hub) = &mut state.modal { hub.active_tab = SettingsTab::Models; }
+        if let ModalState::Settings(hub) = &mut state.modal {
+            hub.active_tab = SettingsTab::Models;
+        }
         let mut canvas = crate::term::Canvas::new(130, 40);
         crate::renderer::render(&mut canvas, &mut state);
         let frame = canvas.to_text_rows().join("\n");
-        assert!(frame.contains("gemini-one") && frame.contains("gemini-two"), "la lista trae los modelos del catálogo");
-        let row = state.hit_map.regions().iter().find(|r| r.id == "settings:row:1").unwrap().rect;
-        handle_mouse_event(&mut state, MouseEvent { kind: MouseEventKind::Down(MouseButton::Left),
-            column: row.x, row: row.y, modifiers: KeyModifiers::NONE });
+        assert!(
+            frame.contains("gemini-one") && frame.contains("gemini-two"),
+            "la lista trae los modelos del catálogo"
+        );
+        let row = state
+            .hit_map
+            .regions()
+            .iter()
+            .find(|r| r.id == "settings:row:1")
+            .unwrap()
+            .rect;
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: row.x,
+                row: row.y,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
         assert!(matches!(&state.modal, ModalState::Settings(hub) if hub.selected_row == 1));
         crate::renderer::render(&mut canvas, &mut state);
-        let button = state.hit_map.regions().iter().find(|r| r.id == "settings:confirm-model").unwrap().rect;
-        handle_mouse_event(&mut state, MouseEvent { kind: MouseEventKind::Down(MouseButton::Left),
-            column: button.x, row: button.y, modifiers: KeyModifiers::NONE });
+        let button = state
+            .hit_map
+            .regions()
+            .iter()
+            .find(|r| r.id == "settings:confirm-model")
+            .unwrap()
+            .rect;
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: button.x,
+                row: button.y,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
         assert!(pending(&state).iter().any(|msg| matches!(msg, TuiMessage::Submit { input } if input == "/modelo set gemini gemini-two")));
         assert!(matches!(&state.modal, ModalState::Settings(hub) if hub.loading));
     }
@@ -2303,22 +3061,54 @@ mod tests {
         p.models = vec!["gemini-one".into()];
         p.model = "gemini-one".into();
         let mut state = hub_state(vec![p]);
-        if let ModalState::Settings(hub) = &mut state.modal { hub.active_tab = SettingsTab::Models; }
+        if let ModalState::Settings(hub) = &mut state.modal {
+            hub.active_tab = SettingsTab::Models;
+        }
 
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
-        assert!(pending(&state).iter().any(|msg| matches!(msg, TuiMessage::Submit { input } if input == "/modelo refresh gemini")));
-        assert!(matches!(&state.modal, ModalState::Settings(hub) if hub.loading), "queda cargando hasta que llegue el snapshot");
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
+        );
+        assert!(pending(&state).iter().any(
+            |msg| matches!(msg, TuiMessage::Submit { input } if input == "/modelo refresh gemini")
+        ));
+        assert!(
+            matches!(&state.modal, ModalState::Settings(hub) if hub.loading),
+            "queda cargando hasta que llegue el snapshot"
+        );
 
         // El botón visible hace lo mismo que la tecla.
         state.pending_ipc.clear();
-        if let ModalState::Settings(hub) = &mut state.modal { hub.loading = false; }
+        if let ModalState::Settings(hub) = &mut state.modal {
+            hub.loading = false;
+        }
         let mut canvas = crate::term::Canvas::new(130, 40);
         crate::renderer::render(&mut canvas, &mut state);
-        assert!(canvas.to_text_rows().join("\n").contains("Actualizar modelos"));
-        let button = state.hit_map.regions().iter().find(|r| r.id == "settings:refresh-models").unwrap().rect;
-        handle_mouse_event(&mut state, MouseEvent { kind: MouseEventKind::Down(MouseButton::Left),
-            column: button.x, row: button.y, modifiers: KeyModifiers::NONE });
-        assert!(pending(&state).iter().any(|msg| matches!(msg, TuiMessage::Submit { input } if input == "/modelo refresh gemini")));
+        assert!(
+            canvas
+                .to_text_rows()
+                .join("\n")
+                .contains("Actualizar modelos")
+        );
+        let button = state
+            .hit_map
+            .regions()
+            .iter()
+            .find(|r| r.id == "settings:refresh-models")
+            .unwrap()
+            .rect;
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: button.x,
+                row: button.y,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+        assert!(pending(&state).iter().any(
+            |msg| matches!(msg, TuiMessage::Submit { input } if input == "/modelo refresh gemini")
+        ));
     }
 
     #[test]
@@ -2326,8 +3116,13 @@ mod tests {
         let mut p = provider_row("gemini", true, false);
         p.is_active = true;
         let mut state = hub_state(vec![p]);
-        if let ModalState::Settings(hub) = &mut state.modal { hub.active_tab = SettingsTab::Agents; }
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE));
+        if let ModalState::Settings(hub) = &mut state.modal {
+            hub.active_tab = SettingsTab::Agents;
+        }
+        handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::NONE),
+        );
         assert!(pending(&state).is_empty());
     }
 
@@ -2335,10 +3130,17 @@ mod tests {
     fn edit_key_of_configured_provider_opens_optional_secret_field() {
         let mut state = hub_state(vec![provider_row("openai", true, false)]);
         press(&mut state, KeyCode::Char('e'));
-        let ModalState::Config(modal) = &state.modal else { panic!("API key editor expected") };
+        let ModalState::Config(modal) = &state.modal else {
+            panic!("API key editor expected")
+        };
         assert_eq!(modal.fields[0].kind, ModalFieldKind::Secret);
         assert!(!modal.fields[0].required);
-        assert_eq!(modal.action, Some(ModalAction::ProviderActivate { provider_id: "openai".into() }));
+        assert_eq!(
+            modal.action,
+            Some(ModalAction::ProviderActivate {
+                provider_id: "openai".into()
+            })
+        );
         assert!(pending(&state).is_empty());
     }
 
@@ -2359,16 +3161,32 @@ mod tests {
         let ModalState::Config(modal) = &state.modal else {
             panic!("Enter sobre un provider sin clave debe abrir el formulario de clave");
         };
-        assert_eq!(modal.fields.len(), 1, "no debe volver a preguntar el provider");
+        assert_eq!(
+            modal.fields.len(),
+            1,
+            "no debe volver a preguntar el provider"
+        );
         assert_eq!(modal.fields[0].key, "api_key");
-        assert_eq!(modal.fields[0].kind, ModalFieldKind::Secret, "la clave se enmascara");
-        assert!(modal.fields[0].required, "sin clave previa el campo es obligatorio");
+        assert_eq!(
+            modal.fields[0].kind,
+            ModalFieldKind::Secret,
+            "la clave se enmascara"
+        );
+        assert!(
+            modal.fields[0].required,
+            "sin clave previa el campo es obligatorio"
+        );
         assert_eq!(
             modal.action,
-            Some(ModalAction::ProviderActivate { provider_id: "openai".to_string() }),
+            Some(ModalAction::ProviderActivate {
+                provider_id: "openai".to_string()
+            }),
         );
         // Nada sale hacia Bun hasta que el usuario confirme.
-        assert!(pending(&state).is_empty(), "no debe enviar nada antes de confirmar");
+        assert!(
+            pending(&state).is_empty(),
+            "no debe enviar nada antes de confirmar"
+        );
     }
 
     #[test]
@@ -2406,7 +3224,10 @@ mod tests {
         // `required` solo mira que no esté vacío, así que un campo de espacios sí
         // pasa; el `.trim()` al construir el mensaje es lo que evita guardar "".
         assert!(
-            matches!(pending(&state)[0], TuiMessage::ProviderActivate { api_key: None, .. }),
+            matches!(
+                pending(&state)[0],
+                TuiMessage::ProviderActivate { api_key: None, .. }
+            ),
             "una clave de espacios debe viajar como None, no como cadena vacía",
         );
     }
@@ -2432,7 +3253,10 @@ mod tests {
         let mut state = hub_state(vec![provider_row("hivecode-free", false, true)]);
         press(&mut state, KeyCode::Enter);
 
-        assert!(matches!(&state.modal, ModalState::Settings(_)), "no debe abrir formulario");
+        assert!(
+            matches!(&state.modal, ModalState::Settings(_)),
+            "no debe abrir formulario"
+        );
         assert!(
             matches!(pending(&state)[0], TuiMessage::ProviderActivate { provider_id, .. }
                 if provider_id == "hivecode-free"),
@@ -2488,7 +3312,9 @@ mod tests {
         let mut state = hub_state(vec![provider_row("openai", false, false)]);
         press(&mut state, KeyCode::Enter);
 
-        let ModalState::Config(modal) = &state.modal else { panic!("se esperaba el formulario") };
+        let ModalState::Config(modal) = &state.modal else {
+            panic!("se esperaba el formulario")
+        };
         // `handle_config_modal_key` sale temprano si no hay campos: un modal de
         // cero campos sería un formulario imposible de cerrar con Enter.
         assert!(!modal.fields.is_empty());
@@ -2601,7 +3427,12 @@ mod tests {
     }
 
     fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
-        MouseEvent { kind, column, row, modifiers: KeyModifiers::NONE }
+        MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
     }
 
     #[test]
@@ -2612,14 +3443,34 @@ mod tests {
         let row = area.y;
         let col = area.x + 2;
 
-        handle_mouse_event(&mut state, mouse(MouseEventKind::Down(MouseButton::Left), col, row));
-        assert!(state.history.selected.is_some(), "the press still picks the entry under it");
-        assert!(state.selection.as_ref().is_some_and(|s| s.active), "and starts a text selection");
-        handle_mouse_event(&mut state, mouse(MouseEventKind::Drag(MouseButton::Left), col + 8, row));
-        handle_mouse_event(&mut state, mouse(MouseEventKind::Up(MouseButton::Left), col + 8, row));
+        handle_mouse_event(
+            &mut state,
+            mouse(MouseEventKind::Down(MouseButton::Left), col, row),
+        );
+        assert!(
+            state.history.selected.is_some(),
+            "the press still picks the entry under it"
+        );
+        assert!(
+            state.selection.as_ref().is_some_and(|s| s.active),
+            "and starts a text selection"
+        );
+        handle_mouse_event(
+            &mut state,
+            mouse(MouseEventKind::Drag(MouseButton::Left), col + 8, row),
+        );
+        handle_mouse_event(
+            &mut state,
+            mouse(MouseEventKind::Up(MouseButton::Left), col + 8, row),
+        );
 
         assert!(state.pending_copy_request, "a real drag is copied");
-        assert!(state.selection.as_ref().is_some_and(|s| s.anchor != s.cursor));
+        assert!(
+            state
+                .selection
+                .as_ref()
+                .is_some_and(|s| s.anchor != s.cursor)
+        );
     }
 
     #[test]
@@ -2629,9 +3480,18 @@ mod tests {
             state.active_tab = tab;
             let area = content_rect_from_size(&state, None).expect("content area");
             let (col, row) = (area.x + 2, area.y + 1);
-            handle_mouse_event(&mut state, mouse(MouseEventKind::Down(MouseButton::Left), col, row));
-            handle_mouse_event(&mut state, mouse(MouseEventKind::Up(MouseButton::Left), col, row));
-            assert!(!state.pending_copy_request, "{tab:?}: a click is not a selection");
+            handle_mouse_event(
+                &mut state,
+                mouse(MouseEventKind::Down(MouseButton::Left), col, row),
+            );
+            handle_mouse_event(
+                &mut state,
+                mouse(MouseEventKind::Up(MouseButton::Left), col, row),
+            );
+            assert!(
+                !state.pending_copy_request,
+                "{tab:?}: a click is not a selection"
+            );
             assert!(state.selection.is_none(), "{tab:?}");
         }
     }
@@ -2683,12 +3543,15 @@ mod tests {
         let mut state = mk_state_with_entries(3);
         state.active_tab = TabId::Plan;
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
 
         assert_eq!(state.plan.scroll, 3);
         assert!(!state.history_nav_mode);
@@ -2701,12 +3564,15 @@ mod tests {
         state.history_nav_mode = true;
         state.history.selected = Some(1);
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
         assert_eq!(state.plan.scroll, 3);
         assert_eq!(state.history.selected, Some(1));
 
@@ -2732,21 +3598,27 @@ mod tests {
         let mut state = mk_state_with_entries(3);
         state.active_tab = TabId::Plan;
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 70,
-            row: 5,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 70,
+                row: 5,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
         assert_eq!(state.filemap.scroll, 3);
         assert_eq!(state.plan.scroll, 0);
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 70,
-            row: 14,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 70,
+                row: 14,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
         assert_eq!(state.adrs.scroll, 3);
         assert_eq!(state.filemap.scroll, 3);
     }
@@ -2758,12 +3630,15 @@ mod tests {
         state.history_nav_mode = true;
         state.history.selected = Some(1);
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
 
         assert_eq!(state.diff.scroll, 3);
         assert_eq!(state.history.selected, Some(1));
@@ -2787,12 +3662,15 @@ mod tests {
         state.history_nav_mode = true;
         state.history.selected = Some(1);
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
 
         assert_eq!(state.adrs.scroll, 3);
         assert_eq!(state.history.selected, Some(1));
@@ -2805,12 +3683,15 @@ mod tests {
         state.history_nav_mode = true;
         state.history.selected = Some(1);
 
-        handle_mouse_event(&mut state, MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        });
+        handle_mouse_event(
+            &mut state,
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 0,
+                row: 0,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
 
         assert_eq!(state.dashboard_scroll, 3);
         assert_eq!(state.history.selected, Some(1));
@@ -2826,7 +3707,10 @@ mod tests {
             ..Default::default()
         });
 
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE),
+        );
 
         assert_eq!(state.last_copied.as_deref(), Some("/start ABCD-EFGH"));
         assert!(matches!(&state.modal, ModalState::Info(info) if info.copied));
@@ -2835,24 +3719,43 @@ mod tests {
     #[test]
     fn an_info_window_without_a_value_copies_its_whole_text() {
         let mut state = mk_state_with_entries(1);
-        state.modal = ModalState::Info(InfoModalState { title: "t".into(), content: "uno\ndos".into(), ..Default::default() });
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::NONE));
+        state.modal = ModalState::Info(InfoModalState {
+            title: "t".into(),
+            content: "uno\ndos".into(),
+            ..Default::default()
+        });
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('Y'), KeyModifiers::NONE),
+        );
         assert_eq!(state.last_copied.as_deref(), Some("uno\ndos"));
     }
 
     #[test]
     fn approving_a_plan_moves_the_header_out_of_plan_into_the_mode_it_runs_in() {
-        for (selected, expected, command) in [(0usize, ReplMode::Auto, "/approve auto"), (1, ReplMode::Approval, "/approve review")] {
+        for (selected, expected, command) in [
+            (0usize, ReplMode::Auto, "/approve auto"),
+            (1, ReplMode::Approval, "/approve review"),
+        ] {
             let mut state = mk_state_with_entries(1);
             state.session.mode = ReplMode::Plan;
             state.modal = ModalState::PlanApproval(crate::state::PlanApprovalState { selected });
 
-            let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            let _ = handle_key_event(
+                &mut state,
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            );
 
             assert_eq!(state.session.mode, expected, "{command}");
             let sent: Vec<_> = state.pending_ipc.iter().collect();
-            assert!(matches!(sent[0], TuiMessage::ModeChange { mode } if mode == expected.as_str()), "{command}: first the mode");
-            assert!(matches!(sent[1], TuiMessage::Submit { input } if input == command), "{command}: then the approval");
+            assert!(
+                matches!(sent[0], TuiMessage::ModeChange { mode } if mode == expected.as_str()),
+                "{command}: first the mode"
+            );
+            assert!(
+                matches!(sent[1], TuiMessage::Submit { input } if input == command),
+                "{command}: then the approval"
+            );
         }
     }
 
@@ -2862,9 +3765,17 @@ mod tests {
             let mut state = mk_state_with_entries(1);
             state.session.mode = ReplMode::Plan;
             state.modal = ModalState::PlanApproval(crate::state::PlanApprovalState { selected });
-            let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            let _ = handle_key_event(
+                &mut state,
+                KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            );
             assert_eq!(state.session.mode, ReplMode::Plan);
-            assert!(!state.pending_ipc.iter().any(|m| matches!(m, TuiMessage::ModeChange { .. })));
+            assert!(
+                !state
+                    .pending_ipc
+                    .iter()
+                    .any(|m| matches!(m, TuiMessage::ModeChange { .. }))
+            );
         }
     }
 
@@ -2874,7 +3785,10 @@ mod tests {
         state.active_tab = TabId::Review;
         state.session.mode = ReplMode::Approval;
 
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT));
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT),
+        );
         assert!(matches!(
             state.modal,
             ModalState::ReviewConfirm(ReviewConfirmState {
@@ -2883,7 +3797,10 @@ mod tests {
         ));
         assert!(state.pending_ipc.is_empty());
 
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
         assert!(matches!(state.modal, ModalState::None));
         assert!(matches!(
             state.pending_ipc.last(),
@@ -2893,7 +3810,10 @@ mod tests {
 
     fn type_str(state: &mut AppState, text: &str) {
         for ch in text.chars() {
-            let _ = handle_key_event(&mut *state, KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+            let _ = handle_key_event(
+                &mut *state,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
+            );
         }
     }
 
@@ -2943,11 +3863,20 @@ mod tests {
         state.active_tab = TabId::Swarm;
         state.session.mode = ReplMode::Auto;
 
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT));
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT),
+        );
         assert!(state.dashboard.halt_confirm);
-        assert!(state.pending_ipc.is_empty(), "la primera pulsación solo arma la confirmación");
+        assert!(
+            state.pending_ipc.is_empty(),
+            "la primera pulsación solo arma la confirmación"
+        );
 
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        );
         assert!(!state.dashboard.halt_confirm);
         assert!(matches!(
             state.pending_ipc.last(),
@@ -2961,7 +3890,10 @@ mod tests {
         state.active_tab = TabId::Swarm;
         state.session.mode = ReplMode::Auto;
 
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT));
+        let _ = handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT),
+        );
         assert!(state.dashboard.halt_confirm);
 
         type_str(&mut state, "no");
@@ -3035,251 +3967,4 @@ mod tests {
         state.panels.set_chrome_height("chrome:header", 4);
         assert_eq!(state.panels.header_height.clamp(1, 5), 4);
     }
-}
-
-// ── Clipboard paste (Ctrl+V directo al portapapeles del sistema) ─────────────
-
-#[cfg(not(test))]
-fn paste_from_clipboard(state: &mut AppState) {
-    match Clipboard::new().and_then(|mut cb| cb.get_text()) {
-        Ok(text) if !text.is_empty() => {
-            let n = text.chars().count();
-            handle_paste_event(state, text);
-            state.clipboard_notice = Some((format!("✓ pegado ({n} caracteres)"), std::time::Instant::now()));
-        }
-        Ok(_) => state.clipboard_notice = Some(("portapapeles vacío".to_string(), std::time::Instant::now())),
-        Err(e) => state.clipboard_notice = Some((format!("✗ no se pudo pegar: {e}"), std::time::Instant::now())),
-    }
-}
-
-#[cfg(test)]
-fn paste_from_clipboard(_state: &mut AppState) {}
-
-// ── Paste event (bracketed paste o Ctrl+V desde terminal) ────────────────────
-
-pub fn handle_paste_event(state: &mut AppState, text: String) {
-    // Si hay un modal de config abierto, pega en el campo de texto/secreto enfocado
-    if let ModalState::Config(modal) = &mut state.modal {
-        let focused = state.modal_focused;
-        if modal.fields.get(focused).map(|f| f.kind != ModalFieldKind::Select).unwrap_or(false) {
-            if let Some(val) = modal.values.get_mut(focused) {
-                // Filtra saltos de línea y caracteres de control para campos de texto/secreto
-                let clean: String = text.chars().filter(|c| !c.is_control() || *c == ' ').collect();
-                val.push_str(&clean);
-            }
-        }
-        return;
-    }
-
-    // Sin modal → pega en el input principal carácter a carácter
-    for c in text.chars() {
-        if c == '\n' || c == '\r' {
-            continue; // no submittear al pegar
-        }
-        state.input.insert(c);
-    }
-}
-
-// ── Modal de configuración ────────────────────────────────────────────────────
-
-fn handle_config_modal_key(state: &mut AppState, code: KeyCode) {
-    let ModalState::Config(modal) = &mut state.modal else {
-        return;
-    };
-    let n = modal.fields.len();
-    if n == 0 {
-        return;
-    }
-
-    match code {
-        KeyCode::Esc => {
-            let ModalState::Config(modal) = &state.modal else { return };
-            // Modal local de la TUI: no hay nadie en Bun esperando un `modal_cancel`.
-            if modal.action.is_some() {
-                close_to_settings_hub(state, false);
-                return;
-            }
-            let command = modal.command.clone();
-            close_to_settings_hub(state, false);
-            state.pending_ipc.push(TuiMessage::ModalCancel { command });
-        }
-        // Tab/BackTab siempre cambian de campo
-        KeyCode::Tab => {
-            state.modal_focused = (state.modal_focused + 1) % n;
-        }
-        KeyCode::BackTab => {
-            state.modal_focused = (state.modal_focused + n.saturating_sub(1)) % n;
-        }
-        // ↑↓ navegan opciones en Select; en Text/Secret cambian de campo
-        KeyCode::Up => {
-            let focused = state.modal_focused;
-            if is_select_field(state, focused) {
-                cycle_select(state, focused, -1);
-            } else {
-                state.modal_focused = (state.modal_focused + n.saturating_sub(1)) % n;
-            }
-        }
-        KeyCode::Down => {
-            let focused = state.modal_focused;
-            if is_select_field(state, focused) {
-                cycle_select(state, focused, 1);
-            } else {
-                state.modal_focused = (state.modal_focused + 1) % n;
-            }
-        }
-        // ◄/► también funcionan en Select (alias de ↑↓)
-        KeyCode::Left => {
-            let focused = state.modal_focused;
-            cycle_select(state, focused, -1);
-        }
-        KeyCode::Right => {
-            let focused = state.modal_focused;
-            cycle_select(state, focused, 1);
-        }
-        KeyCode::Enter => {
-            // Validar campos requeridos
-            let ModalState::Config(modal) = &state.modal else { return };
-            let ok = modal.fields.iter().enumerate().all(|(i, f)| {
-                !f.required || !modal.values.get(i).map(String::is_empty).unwrap_or(true)
-            });
-            if !ok { return; }
-
-            // Modal local: la respuesta va en su propio mensaje IPC. Mandar
-            // `ModalSubmit` aqui dejaria la clave sin destino, porque en Bun no
-            // hay ningun `showConfigModal` parked que la escuche.
-            let local_action = {
-                let ModalState::Config(modal) = &state.modal else { return };
-                modal.action.clone()
-            };
-            match local_action {
-                Some(ModalAction::ProviderActivate { provider_id }) => {
-                    let api_key = {
-                        let ModalState::Config(modal) = &state.modal else { return };
-                        let raw = modal
-                            .fields
-                            .iter()
-                            .position(|f| f.key == "api_key")
-                            .and_then(|i| modal.values.get(i))
-                            .map(|v| v.trim().to_string())
-                            .unwrap_or_default();
-                        (!raw.is_empty()).then_some(raw)
-                    };
-                    close_to_settings_hub(state, true);
-                    state.pending_ipc.push(TuiMessage::ProviderActivate { provider_id, api_key });
-                }
-                // Modales de Bun: `command` identifica su handler.
-                None => {
-                    let ModalState::Config(modal) = &mut state.modal else { return };
-                    let command = modal.command.clone();
-                    let values: std::collections::HashMap<String, String> = modal.fields.iter()
-                        .enumerate()
-                        .map(|(i, f)| (f.key.clone(), modal.values.get(i).cloned().unwrap_or_default()))
-                        .collect();
-                    close_to_settings_hub(state, true);
-                    state.pending_ipc.push(TuiMessage::ModalSubmit { command, values });
-                }
-            }
-        }
-        KeyCode::Backspace => {
-            let focused = state.modal_focused;
-            let ModalState::Config(modal) = &mut state.modal else { return; };
-            // Solo campos de texto/secreto — Select usa ◄/►
-            if modal.fields.get(focused).map(|f| f.kind != ModalFieldKind::Select).unwrap_or(false) {
-                if let Some(val) = modal.values.get_mut(focused) {
-                    val.pop();
-                }
-            }
-        }
-        KeyCode::Char(c) => {
-            let focused = state.modal_focused;
-            let ModalState::Config(modal) = &mut state.modal else { return; };
-            // Solo campos de texto/secreto — Select usa ◄/►
-            if modal.fields.get(focused).map(|f| f.kind != ModalFieldKind::Select).unwrap_or(false) {
-                if let Some(val) = modal.values.get_mut(focused) {
-                    val.push(c);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn is_select_field(state: &AppState, field_idx: usize) -> bool {
-    let ModalState::Config(modal) = &state.modal else { return false; };
-    modal.fields.get(field_idx).map(|f| f.kind == ModalFieldKind::Select).unwrap_or(false)
-}
-
-/// Avanza (delta=1) o retrocede (delta=-1) la selección de un campo Select.
-/// Actualiza `cursors[field_idx]` como scroll offset para mantener el item visible.
-fn cycle_select(state: &mut AppState, field_idx: usize, delta: isize) {
-    use crate::widgets::config_modal::MAX_VISIBLE_OPTIONS;
-    let ModalState::Config(modal) = &mut state.modal else { return; };
-    let Some(field) = modal.fields.get(field_idx) else { return; };
-    if field.kind != ModalFieldKind::Select { return; }
-    let Some(opts) = field.options.clone() else { return; };
-    if opts.is_empty() { return; }
-
-    let current = modal.values.get(field_idx).cloned().unwrap_or_default();
-    let cur_idx = opts.iter().position(|o| *o == current).unwrap_or(0);
-    let next_idx = if delta < 0 {
-        if cur_idx == 0 { opts.len() - 1 } else { cur_idx - 1 }
-    } else {
-        (cur_idx + 1) % opts.len()
-    };
-
-    if let Some(val) = modal.values.get_mut(field_idx) {
-        *val = opts[next_idx].clone();
-    }
-
-    // Ajustar scroll para mantener el item seleccionado visible
-    let scroll = modal.cursors.get(field_idx).copied().unwrap_or(0);
-    let new_scroll = if next_idx < scroll {
-        next_idx
-    } else if next_idx >= scroll + MAX_VISIBLE_OPTIONS {
-        next_idx + 1 - MAX_VISIBLE_OPTIONS
-    } else {
-        scroll
-    };
-    if let Some(s) = modal.cursors.get_mut(field_idx) {
-        *s = new_scroll;
-    }
-}
-
-fn help_text(state: &AppState) -> String {
-    let commands = state.command_menu.iter().map(|item| format!("{:<24} {}", item.cmd, item.desc)).collect::<Vec<_>>().join("\n");
-    format!("{}\n\nCtrl+S: configuración. Shift+Tab: modo.\n\n{}", commands, "\
-Vistas (tabs)
-═════════════
-1 / /layout enjambre   El enjambre en vivo: tool calls y esperas
-2 / /layout plan       Fases del plan y de quién depende cada una
-3 / /layout mesa        Chat + narración + razonamiento
-4 / /layout codigo      Cambios en código + workers
-5 / /layout revision    Revisión + aprobación
-/auto                  Reactivar navegación automática de layouts
-/welcome               Volver a la pantalla de bienvenida
-/habilidades           Habilidades en Configuración (F2)
-/ficha <agente>        Ficha del especialista: qué puede y qué le falta
-/lupa                 Expandir/contraer detalle de la lupa (Alt+e)
-/directo              Volver al directo de la lupa (Alt+End)
-Alt+↑/↓               Enjambre: seleccionar instancia
-PgUp/PgDn             Desplazar escena o cronología de la lupa
-
-Atajos
-══════
-i                      Ficha del especialista (global)
-f                      Filtrar el stream por agente
-s                      Habilidades del especialista abierto (en la ficha)
-
-Atajos de teclado
-═════════════════
-
-1-5          Cambiar de tab directamente
-Tab          Entrar/salir de modo navegación
-Shift+←/→   Scroll horizontal en la entrada seleccionada
-Ctrl+L       Cargar entrada seleccionada al input
-Ctrl+Y       Copiar entrada seleccionada (OSC 52)
-Ctrl+C       Salir
-Esc          Cancelar / volver al input
-↑↓           Navegar historial o popup de comandos
-")
 }

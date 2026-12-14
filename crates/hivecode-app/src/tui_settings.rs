@@ -5,16 +5,38 @@
 //! and typing its key). Everything here edits the same files the `hivecode provider|mcp` commands do,
 //! then sends the hub a fresh `settings_data`. What the Rust version does not have (skills, GitHub,
 //! Telegram) is said in the history instead of being silently ignored.
+use crate::profiles;
 use crate::tui::TuiUi;
 use hivecode_config::{Config, McpFile, ProviderConfig, Secrets, default_secrets, find_key};
-use hivecode_swarm::profiles;
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
+#[derive(Clone)]
 pub struct Settings {
     home: PathBuf,
     secrets: Arc<dyn Secrets>,
+    /// When each provider's model list was last asked for, so opening the hub does not hammer it.
+    synced: Arc<std::sync::Mutex<HashMap<String, std::time::Instant>>>,
 }
+
+/// Models being loaded right now. A message waits for them: asking again while the backend is still
+/// loading would make the SDK request the same load a second time.
+static LOADING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Which model of which provider is loading and what its row in the Models modal says
+/// (`Cargando 12s`): `(provider, model, text)`.
+static LOAD_ROW: std::sync::Mutex<Option<(String, String, String)>> = std::sync::Mutex::new(None);
+
+fn set_load_row(row: Option<(String, String, String)>) {
+    *LOAD_ROW.lock().unwrap_or_else(|e| e.into_inner()) = row;
+}
+
+pub fn model_loading() -> bool {
+    LOADING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+/// How often the hub re-reads a provider's list of models.
+const SYNC_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok()
@@ -29,7 +51,71 @@ impl Settings {
         Self {
             home,
             secrets: Arc::from(default_secrets(&env)),
+            synced: Arc::default(),
         }
+    }
+
+    /// Reads, in the background, the models each provider with a key offers (`GET /models`), keeps
+    /// them in the config when the provider has none yet, and refreshes the hub. A provider that cannot list its
+    /// models (no such route, bad key, offline) keeps what it had. Not done when `HIVECODE_API_KEY`
+    /// is set: that one key overrides every provider's own and must not be sent to all of them.
+    pub fn sync_models(&self, ui: &Arc<crate::tui::TuiUi>) {
+        if env("HIVECODE_API_KEY").is_some_and(|k| !k.is_empty()) {
+            return;
+        }
+        let Ok(config) = Config::load(&self.home) else {
+            return;
+        };
+        let due: Vec<String> = {
+            let mut synced = self.synced.lock().unwrap_or_else(|e| e.into_inner());
+            let due: Vec<String> = config
+                .providers
+                .keys()
+                // A list the person already has (curated, or saved with `--save`) is never replaced.
+                .filter(|name| config.providers[*name].models.is_empty())
+                .filter(|name| synced.get(*name).is_none_or(|t| t.elapsed() >= SYNC_EVERY))
+                .filter(|name| {
+                    let resolved = config.resolve(Some(name)).ok().flatten();
+                    find_key(resolved.as_ref(), self.secrets.as_ref(), &env).is_some()
+                })
+                .cloned()
+                .collect();
+            for name in &due {
+                synced.insert(name.clone(), std::time::Instant::now());
+            }
+            due
+        };
+        if due.is_empty() {
+            return;
+        }
+        let (me, ui) = (self.clone(), ui.clone());
+        std::thread::spawn(move || {
+            let mut changed = false;
+            for name in due {
+                let Ok(config) = Config::load(&me.home) else {
+                    continue;
+                };
+                let Ok((_, _, ids)) = crate::commands::fetch_models(&config, Some(&name)) else {
+                    continue;
+                };
+                if ids.is_empty() {
+                    continue;
+                }
+                // Read the config again: the person may have changed it while the request ran.
+                let Ok(mut fresh) = Config::load(&me.home) else {
+                    continue;
+                };
+                if let Some(provider) = fresh.providers.get_mut(&name)
+                    && provider.models.is_empty()
+                {
+                    provider.models = ids;
+                    changed |= fresh.save(&me.home).is_ok();
+                }
+            }
+            if changed {
+                ui.settings(me.data());
+            }
+        });
     }
 
     /// The payload of `settings_data`.
@@ -41,11 +127,23 @@ impl Settings {
             .map(|(name, p)| {
                 let resolved = config.resolve(Some(name)).ok().flatten();
                 let model = p.model.clone().unwrap_or_default();
+                let mut models = p.models.clone();
+                if !model.is_empty() && !models.contains(&model) {
+                    models.insert(0, model.clone());
+                }
+                let (loading_model, loading_text) = LOAD_ROW
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .filter(|(provider, _, _)| provider == name)
+                    .map(|(_, model, text)| (model.clone(), text.clone()))
+                    .unwrap_or_default();
                 json!({"id": name, "name": name, "model": model,
+                    "loading_model": loading_model, "loading_text": loading_text,
                     "is_active": config.active.as_deref() == Some(name),
                     "has_key": find_key(resolved.as_ref(), self.secrets.as_ref(), &env).is_some(),
                     "browser_login": false,
-                    "models": if model.is_empty() { json!([]) } else { json!([model]) },
+                    "models": models,
                     "model_names": {}})
             })
             .collect();
@@ -57,10 +155,7 @@ impl Settings {
             .iter()
             .map(|p| {
                 let permission = match p.id {
-                    "bee" => "orchestrate",
-                    "verifier" => "verify",
-                    _ if p.writes => "write_workspace",
-                    "spider" => "web_automation",
+                    "bee" => "write_workspace",
                     _ => "read_only",
                 };
                 json!({"id": p.id, "name": p.name, "provider": provider, "model": model, "permission_profile": permission})
@@ -124,8 +219,82 @@ impl Settings {
         }
     }
 
+    /// After a model is chosen: if its backend has to load it (HiveAgents), shows a loader until it is
+    /// ready, so the person starts working when it is. Other providers have nothing to load.
+    fn load_model(&self, ui: &Arc<TuiUi>, provider: &str, model: &str) {
+        let Ok(config) = Config::load(&self.home) else {
+            return;
+        };
+        let managed = config.providers.get(provider).is_some_and(|p| {
+            p.preset.as_deref() == Some("hiveagents") && p.model.as_deref() == Some(model)
+        });
+        if !managed {
+            return;
+        }
+        let (ui, provider, model) = (ui.clone(), provider.to_owned(), model.to_owned());
+        ui.status(true, &format!("Cargando {model}…"));
+        LOADING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // The modal shows the load in the model's own row, not only in the bottom bar.
+        let me = self.clone();
+        set_load_row(Some((provider.clone(), model.clone(), "Cargando…".into())));
+        ui.settings(me.data());
+        std::thread::spawn(move || {
+            let mut shown = 0;
+            let mut row_secs = 0;
+            let mut said = String::new();
+            let outcome = crate::commands::hiveagents_load(
+                &config,
+                &provider,
+                &model,
+                None,
+                &mut |secs, why| {
+                    // What the server answers when it refuses the load is told once in the history,
+                    // so the person sees why it waits; the status line only counts the seconds.
+                    if let Some(why) = why
+                        && said != why
+                    {
+                        said = why.to_owned();
+                        ui.history(
+                            "system",
+                            &format!("⏳ el servidor no acepta cargar {model} todavía: {why}"),
+                        );
+                    }
+                    if secs != row_secs {
+                        row_secs = secs;
+                        set_load_row(Some((
+                            provider.clone(),
+                            model.clone(),
+                            format!("Cargando {secs}s"),
+                        )));
+                        ui.settings(me.data());
+                    }
+                    if secs >= shown + 3 {
+                        shown = secs;
+                        ui.status(true, &format!("Cargando {model}… {secs} s"));
+                    }
+                },
+            );
+            LOADING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            set_load_row(None);
+            ui.settings(me.data());
+            match outcome {
+                Ok(()) => {
+                    ui.status(false, "Listo");
+                    ui.history("system", &format!("✓ {model} cargado: ya puedes escribir."));
+                }
+                Err(error) => {
+                    ui.status(false, "Error");
+                    ui.history(
+                        "system",
+                        &format!("(×ᴗ×) no se pudo cargar {model}: {error}"),
+                    );
+                }
+            }
+        });
+    }
+
     /// A slash command from the hub or the input. False when it is not a settings command.
-    pub fn command(&self, ui: &TuiUi, input: &str) -> bool {
+    pub fn command(&self, ui: &Arc<TuiUi>, input: &str) -> bool {
         let words: Vec<&str> = input.trim_start_matches('/').split_whitespace().collect();
         let arg = |i: usize| words.get(i).copied().unwrap_or_default().to_owned();
         match words.first().copied() {
@@ -161,8 +330,24 @@ impl Settings {
                         p.model = Some(model.clone());
                         Ok(format!("{provider}: modelo {model}."))
                     });
+                    self.load_model(ui, &provider, &model);
                 }
-                _ => ui.history("system", "En la versión Rust el modelo se fija con /modelo set PROVEEDOR MODELO (no hay catálogo de modelos que sincronizar)."),
+                Some("refresh") => {
+                    // Reads the provider's own list (`GET /models`) and keeps it in the config.
+                    let provider = arg(2);
+                    ui.history("system", &format!("Consultando los modelos de {provider}…"));
+                    self.change_config(ui, |c| {
+                        let (resolved, _, ids) = crate::commands::fetch_models(c, Some(&provider))
+                            .map_err(|e| e.to_string())?;
+                        let count = ids.len();
+                        c.providers
+                            .get_mut(&resolved.name)
+                            .ok_or(format!("no hay proveedor `{provider}`"))?
+                            .models = ids;
+                        Ok(format!("{provider}: {count} modelos."))
+                    });
+                }
+                _ => ui.history("system", "Uso: /modelo set PROVEEDOR MODELO · /modelo refresh PROVEEDOR (lee la lista del proveedor)."),
             },
             Some("mcp") => match words.get(1).copied() {
                 Some("add") => ui.config_modal("mcp_add", "Agregar servidor MCP", vec![
@@ -237,6 +422,7 @@ impl Settings {
                     model: get("model"),
                     context_window: window,
                     key_env: None,
+                    ..Default::default()
                 };
                 let key = get("api_key");
                 self.change_config(ui, |c| {

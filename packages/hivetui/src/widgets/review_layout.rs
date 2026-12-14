@@ -1,13 +1,13 @@
 use crate::{
     state::{AppState, ModalState, ReplMode, RiskLevel},
     term::{
-        Canvas, Color, Rect, Style, AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, DIM,
-        GREEN, RED, SECONDARY, WHITE, YELLOW,
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, Canvas, Color, DIM, GREEN, RED,
+        Rect, SECONDARY, Style, WHITE, YELLOW,
     },
     ui::{
-        build_markdown_lines, render_data_table, render_markdown, render_split_handles,
-        split_panes, truncate_cells, Axis, Constraint, DataTable, MarkdownView, SplitPane,
-        TableAlign, TableCell, TableColumn, TableState,
+        Axis, Constraint, DataTable, MarkdownView, SplitPane, TableAlign, TableCell, TableColumn,
+        TableState, build_markdown_lines, render_data_table, render_markdown, render_split_handles,
+        split_panes, truncate_cells,
     },
 };
 
@@ -37,9 +37,13 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     );
     let (cols, handles) = split_panes(area, &split);
 
-    canvas.with_clip(cols[0], |canvas| render_review_main_pane(canvas, cols[0], state));
+    canvas.with_clip(cols[0], |canvas| {
+        render_review_main_pane(canvas, cols[0], state)
+    });
     render_split_handles(canvas, &handles, Axis::Horizontal);
-    canvas.with_clip(cols[1], |canvas| render_review_sidebar(canvas, cols[1], state));
+    canvas.with_clip(cols[1], |canvas| {
+        render_review_sidebar(canvas, cols[1], state)
+    });
 }
 
 fn render_verdict_review(canvas: &mut Canvas, area: Rect, state: &AppState) {
@@ -48,11 +52,20 @@ fn render_verdict_review(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let center_h = area.h.saturating_sub(top_h + bottom_h);
     let top = Rect::new(area.x, area.y, area.w, top_h);
     let center = Rect::new(area.x, area.y + top_h, area.w, center_h);
-    let bottom = Rect::new(area.x, area.bottom().saturating_sub(bottom_h), area.w, bottom_h);
+    let bottom = Rect::new(
+        area.x,
+        area.bottom().saturating_sub(bottom_h),
+        area.w,
+        bottom_h,
+    );
 
     canvas.with_clip(top, |canvas| render_verdict_banner(canvas, top, state));
-    canvas.with_clip(center, |canvas| render_review_detail_center(canvas, center, state));
-    canvas.with_clip(bottom, |canvas| render_decision_panel(canvas, bottom, state));
+    canvas.with_clip(center, |canvas| {
+        render_review_detail_center(canvas, center, state)
+    });
+    canvas.with_clip(bottom, |canvas| {
+        render_decision_panel(canvas, bottom, state)
+    });
 }
 
 fn render_verdict_banner(canvas: &mut Canvas, area: Rect, state: &AppState) {
@@ -73,11 +86,22 @@ fn render_verdict_banner(canvas: &mut Canvas, area: Rect, state: &AppState) {
         .elapsed_secs
         .map(|seconds| format!("{:02}:{:02}", seconds / 60, seconds % 60))
         .unwrap_or_else(|| "--:--".to_string());
-    canvas.print(area.x + 1, area.y, &format!("tiempo total {elapsed}"), Style::new().fg(SECONDARY).bg(bg));
+    canvas.print(
+        area.x + 1,
+        area.y,
+        &format!("tiempo total {elapsed}"),
+        Style::new().fg(SECONDARY).bg(bg),
+    );
 
-    let model = if state.session.model.is_empty() { "modelo reviewer" } else { state.session.model.as_str() };
+    let model = if state.session.model.is_empty() {
+        "modelo reviewer"
+    } else {
+        state.session.model.as_str()
+    };
     let right = truncate_cells(model, area.w.saturating_sub(2) as usize);
-    let right_x = area.right().saturating_sub(right.chars().count() as u16 + 1);
+    let right_x = area
+        .right()
+        .saturating_sub(right.chars().count() as u16 + 1);
     if right_x > area.x + 1 {
         canvas.print(right_x, area.y, &right, Style::new().fg(SECONDARY).bg(bg));
     }
@@ -92,11 +116,19 @@ fn render_review_detail_center(canvas: &mut Canvas, area: Rect, state: &AppState
         vec![Constraint::Percent(50), Constraint::Fill(1)],
     );
     let (cols, handles) = split_panes(area, &split);
-    let has_criteria = state.review.verdict.as_ref().is_some_and(|v| !v.criteria.is_empty());
+    let has_criteria = state
+        .review
+        .verdict
+        .as_ref()
+        .is_some_and(|v| !v.criteria.is_empty());
     if has_criteria {
-        canvas.with_clip(cols[0], |canvas| render_criteria_checklist(canvas, cols[0], state));
+        canvas.with_clip(cols[0], |canvas| {
+            render_criteria_checklist(canvas, cols[0], state)
+        });
     } else {
-        canvas.with_clip(cols[0], |canvas| render_observation_categories(canvas, cols[0], state));
+        canvas.with_clip(cols[0], |canvas| {
+            render_observation_categories(canvas, cols[0], state)
+        });
     }
     render_split_handles(canvas, &handles, Axis::Horizontal);
     canvas.with_clip(cols[1], |canvas| render_review_diff(canvas, cols[1], state));
@@ -112,16 +144,33 @@ fn render_criteria_checklist(canvas: &mut Canvas, area: Rect, state: &AppState) 
         return;
     };
     let met = verdict.criteria.iter().filter(|c| c.met).count();
-    let title = format!("⬡ CRITERIOS DE ACEPTACIÓN · {met}/{}", verdict.criteria.len());
-    canvas.print(area.x + 1, area.y, &truncate_cells(&title, area.w.saturating_sub(2) as usize), Style::new().fg(AMBER).bold().bg(BG_PANEL));
+    let title = format!(
+        "⬡ CRITERIOS DE ACEPTACIÓN · {met}/{}",
+        verdict.criteria.len()
+    );
+    canvas.print(
+        area.x + 1,
+        area.y,
+        &truncate_cells(&title, area.w.saturating_sub(2) as usize),
+        Style::new().fg(AMBER).bold().bg(BG_PANEL),
+    );
 
     let mut y = area.y + 2;
     for criterion in &verdict.criteria {
         if y >= area.bottom() {
             break;
         }
-        let (marker, color) = if criterion.met { ("✓", GREEN) } else { ("✗", RED) };
-        canvas.print(area.x + 2, y, marker, Style::new().fg(color).bold().bg(BG_PANEL));
+        let (marker, color) = if criterion.met {
+            ("✓", GREEN)
+        } else {
+            ("✗", RED)
+        };
+        canvas.print(
+            area.x + 2,
+            y,
+            marker,
+            Style::new().fg(color).bold().bg(BG_PANEL),
+        );
         canvas.print(
             area.x + 4,
             y,
@@ -129,16 +178,16 @@ fn render_criteria_checklist(canvas: &mut Canvas, area: Rect, state: &AppState) 
             Style::new().fg(WHITE).bg(BG_PANEL),
         );
         y += 1;
-        if let Some(evidence) = &criterion.evidence {
-            if y < area.bottom() {
-                canvas.print(
-                    area.x + 5,
-                    y,
-                    &truncate_cells(evidence, area.w.saturating_sub(7) as usize),
-                    Style::new().fg(SECONDARY).bg(BG_PANEL),
-                );
-                y += 1;
-            }
+        if let Some(evidence) = &criterion.evidence
+            && y < area.bottom()
+        {
+            canvas.print(
+                area.x + 5,
+                y,
+                &truncate_cells(evidence, area.w.saturating_sub(7) as usize),
+                Style::new().fg(SECONDARY).bg(BG_PANEL),
+            );
+            y += 1;
         }
         if y < area.bottom() {
             y += 1;
@@ -148,17 +197,40 @@ fn render_criteria_checklist(canvas: &mut Canvas, area: Rect, state: &AppState) 
 
 fn render_observation_categories(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.fill_rect(area, ' ', Style::new().bg(BG_PANEL));
-    canvas.print(area.x + 1, area.y, "⬡ OBSERVACIONES", Style::new().fg(AMBER).bold().bg(BG_PANEL));
+    canvas.print(
+        area.x + 1,
+        area.y,
+        "⬡ OBSERVACIONES",
+        Style::new().fg(AMBER).bold().bg(BG_PANEL),
+    );
     let Some(verdict) = state.review.verdict.as_ref() else {
         return;
     };
 
     let categories = [
-        ("ADRs", observations_matching(&verdict.observations, &["adr", "decision"])),
-        ("Workers", observations_matching(&verdict.observations, &["worker", "consisten", "contrato"])),
-        ("Código", observations_matching(&verdict.observations, &["lint", "código", "codigo", "antipatr"])),
-        ("Security", observations_matching(&verdict.observations, &["security", "seguridad", "vulner"])),
-        ("QA", observations_matching(&verdict.observations, &["test", "coverage", "cobertura"])),
+        (
+            "ADRs",
+            observations_matching(&verdict.observations, &["adr", "decision"]),
+        ),
+        (
+            "Workers",
+            observations_matching(&verdict.observations, &["worker", "consisten", "contrato"]),
+        ),
+        (
+            "Código",
+            observations_matching(
+                &verdict.observations,
+                &["lint", "código", "codigo", "antipatr"],
+            ),
+        ),
+        (
+            "Security",
+            observations_matching(&verdict.observations, &["security", "seguridad", "vulner"]),
+        ),
+        (
+            "QA",
+            observations_matching(&verdict.observations, &["test", "coverage", "cobertura"]),
+        ),
     ];
     let mut y = area.y + 2;
     for (label, observations) in categories {
@@ -167,8 +239,18 @@ fn render_observation_categories(canvas: &mut Canvas, area: Rect, state: &AppSta
         }
         let color = category_color(verdict.status.as_str(), observations.len());
         let marker = if observations.is_empty() { "✓" } else { "!" };
-        canvas.print(area.x + 2, y, marker, Style::new().fg(color).bold().bg(BG_PANEL));
-        canvas.print(area.x + 4, y, label, Style::new().fg(color).bold().bg(BG_PANEL));
+        canvas.print(
+            area.x + 2,
+            y,
+            marker,
+            Style::new().fg(color).bold().bg(BG_PANEL),
+        );
+        canvas.print(
+            area.x + 4,
+            y,
+            label,
+            Style::new().fg(color).bold().bg(BG_PANEL),
+        );
         y += 1;
         let shown = if observations.is_empty() {
             vec!["sin problemas reportados".to_string()]
@@ -206,27 +288,66 @@ fn render_review_diff(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.print(
         area.x + 1,
         area.y,
-        &truncate_cells(&format!("⬡ DIFF · {path}"), area.w.saturating_sub(2) as usize),
+        &truncate_cells(
+            &format!("⬡ DIFF · {path}"),
+            area.w.saturating_sub(2) as usize,
+        ),
         Style::new().fg(AMBER_BRIGHT).bold().bg(BG_ELEVATED),
     );
     if state.diff.lines.is_empty() {
-        canvas.print(area.x + 2, area.y + 2, "sin diff seleccionado por Reviewer", Style::new().fg(DIM).bg(BG_ELEVATED));
+        canvas.print(
+            area.x + 2,
+            area.y + 2,
+            "sin diff seleccionado por Reviewer",
+            Style::new().fg(DIM).bg(BG_ELEVATED),
+        );
         return;
     }
 
     let mut y = area.y + 2;
-    for line in state.diff.lines.iter().skip(state.diff.scroll).take(area.h.saturating_sub(3) as usize) {
+    for line in state
+        .diff
+        .lines
+        .iter()
+        .skip(state.diff.scroll)
+        .take(area.h.saturating_sub(3) as usize)
+    {
         if y >= area.bottom() {
             break;
         }
         let (prefix, color, bg) = match line.kind.as_str() {
-            "add" => ("+", GREEN, Color::Rgb { r: 10, g: 30, b: 15 }),
-            "remove" => ("-", RED, Color::Rgb { r: 30, g: 10, b: 10 }),
+            "add" => (
+                "+",
+                GREEN,
+                Color::Rgb {
+                    r: 10,
+                    g: 30,
+                    b: 15,
+                },
+            ),
+            "remove" => (
+                "-",
+                RED,
+                Color::Rgb {
+                    r: 30,
+                    g: 10,
+                    b: 10,
+                },
+            ),
             _ => (" ", DIM, BG_ELEVATED),
         };
-        canvas.fill_rect(Rect::new(area.x + 1, y, area.w.saturating_sub(2), 1), ' ', Style::new().bg(bg));
+        canvas.fill_rect(
+            Rect::new(area.x + 1, y, area.w.saturating_sub(2), 1),
+            ' ',
+            Style::new().bg(bg),
+        );
         canvas.print(area.x + 2, y, prefix, Style::new().fg(color).bold().bg(bg));
-        canvas.print(area.x + 4, y, &truncate_cells(&line.text, area.w.saturating_sub(6) as usize), Style::new().fg(WHITE).bg(bg));
+        canvas.print(
+            area.x + 4,
+            y,
+            &truncate_cells(&line.text, area.w.saturating_sub(6) as usize),
+            Style::new().fg(WHITE).bg(bg),
+        );
         y += 1;
     }
 }
@@ -244,9 +365,13 @@ fn render_stacked(canvas: &mut Canvas, area: Rect, state: &AppState) {
     );
     let (rows, handles) = split_panes(area, &split);
 
-    canvas.with_clip(rows[0], |canvas| render_review_main_pane(canvas, rows[0], state));
+    canvas.with_clip(rows[0], |canvas| {
+        render_review_main_pane(canvas, rows[0], state)
+    });
     render_split_handles(canvas, &handles, Axis::Vertical);
-    canvas.with_clip(rows[1], |canvas| render_decision_panel(canvas, rows[1], state));
+    canvas.with_clip(rows[1], |canvas| {
+        render_decision_panel(canvas, rows[1], state)
+    });
 }
 
 fn render_review_main_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
@@ -270,9 +395,16 @@ fn render_verdict_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
     );
     canvas.print(area.x + 1, area.y, &title, Style::new().fg(AMBER).bold());
     let status = verdict.status.to_uppercase();
-    let status_x = area.right().saturating_sub(status.chars().count() as u16 + 1);
+    let status_x = area
+        .right()
+        .saturating_sub(status.chars().count() as u16 + 1);
     if status_x > area.x + 10 {
-        canvas.print(status_x, area.y, &status, Style::new().fg(status_color).bold());
+        canvas.print(
+            status_x,
+            area.y,
+            &status,
+            Style::new().fg(status_color).bold(),
+        );
     }
 
     let mut content = String::new();
@@ -316,12 +448,19 @@ fn render_verdict_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
         }
     }
 
-    let body = Rect::new(area.x + 2, area.y + 2, area.w.saturating_sub(4), area.h.saturating_sub(3));
+    let body = Rect::new(
+        area.x + 2,
+        area.y + 2,
+        area.w.saturating_sub(4),
+        area.h.saturating_sub(3),
+    );
     render_markdown(
         canvas,
         body,
         &content,
-        MarkdownView { scroll: state.adrs.scroll },
+        MarkdownView {
+            scroll: state.adrs.scroll,
+        },
     );
 }
 
@@ -342,9 +481,13 @@ fn render_review_sidebar(canvas: &mut Canvas, area: Rect, state: &AppState) {
     );
     let (rows, handles) = split_panes(area, &split);
 
-    canvas.with_clip(rows[0], |canvas| render_approval_files(canvas, rows[0], state));
+    canvas.with_clip(rows[0], |canvas| {
+        render_approval_files(canvas, rows[0], state)
+    });
     render_split_handles(canvas, &handles, Axis::Vertical);
-    canvas.with_clip(rows[1], |canvas| render_decision_panel(canvas, rows[1], state));
+    canvas.with_clip(rows[1], |canvas| {
+        render_decision_panel(canvas, rows[1], state)
+    });
 }
 
 fn render_adr_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
@@ -372,7 +515,10 @@ fn render_adr_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
         return;
     }
 
-    let idx = state.adrs.selected.min(state.adrs.entries.len().saturating_sub(1));
+    let idx = state
+        .adrs
+        .selected
+        .min(state.adrs.entries.len().saturating_sub(1));
     let adr = &state.adrs.entries[idx];
     let status_color = match adr.status.as_str() {
         "accepted" => GREEN,
@@ -419,7 +565,9 @@ fn render_adr_pane(canvas: &mut Canvas, area: Rect, state: &AppState) {
         canvas,
         markdown_area,
         &adr.content,
-        MarkdownView { scroll: state.adrs.scroll },
+        MarkdownView {
+            scroll: state.adrs.scroll,
+        },
     );
 
     let lines = build_markdown_lines(
@@ -450,7 +598,12 @@ fn render_approval_files(canvas: &mut Canvas, area: Rect, state: &AppState) {
         format!("⬡ REVISION DE ARCHIVOS · {file_count}")
     };
     let title = truncate_cells(&title, area.w.saturating_sub(2) as usize);
-    canvas.print(area.x + 1, area.y, &title, Style::new().fg(AMBER_BRIGHT).bold());
+    canvas.print(
+        area.x + 1,
+        area.y,
+        &title,
+        Style::new().fg(AMBER_BRIGHT).bold(),
+    );
 
     if state.filemap.entries.is_empty() {
         if area.h > 2 {
@@ -503,7 +656,10 @@ fn render_approval_files(canvas: &mut Canvas, area: Rect, state: &AppState) {
         &columns,
         &rows,
         TableState::default(),
-        &DataTable { show_header: true, ..DataTable::default() },
+        &DataTable {
+            show_header: true,
+            ..DataTable::default()
+        },
     );
 }
 
@@ -557,8 +713,9 @@ fn render_decision_panel(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let (low, medium, high, critical) = risk_counts(state);
     let (risk_label, risk_color) = highest_risk(low, medium, high, critical);
     if area.h > 3 {
-        let summary =
-            format!("riesgo max: {risk_label} · low {low} · med {medium} · high {high} · crit {critical}");
+        let summary = format!(
+            "riesgo max: {risk_label} · low {low} · med {medium} · high {high} · crit {critical}"
+        );
         canvas.print(
             area.x + 2,
             area.y + 3,
@@ -624,15 +781,45 @@ fn render_decision_panel(canvas: &mut Canvas, area: Rect, state: &AppState) {
 fn render_approval_hints(canvas: &mut Canvas, area: Rect, y: u16) {
     let narrow = area.w < 54;
     if narrow {
-        canvas.print(area.x + 2, y, "[Alt+a] aprobar", Style::new().fg(GREEN).bold());
-        canvas.print(area.x + 2, y + 1, "[Alt+r] rechazar  [Alt+m] modificar", Style::new().fg(RED).bold());
+        canvas.print(
+            area.x + 2,
+            y,
+            "[Alt+a] aprobar",
+            Style::new().fg(GREEN).bold(),
+        );
+        canvas.print(
+            area.x + 2,
+            y + 1,
+            "[Alt+r] rechazar  [Alt+m] modificar",
+            Style::new().fg(RED).bold(),
+        );
         return;
     }
 
-    canvas.print(area.x + 2, y, "[Alt+a] aprobar", Style::new().fg(GREEN).bold());
-    canvas.print(area.x + 15, y, "[Alt+r] rechazar", Style::new().fg(RED).bold());
-    canvas.print(area.x + 29, y, "[Alt+m] modificar", Style::new().fg(YELLOW).bold());
-    canvas.print(area.x + 44, y, "requiere Enter de confirmación", Style::new().fg(DIM));
+    canvas.print(
+        area.x + 2,
+        y,
+        "[Alt+a] aprobar",
+        Style::new().fg(GREEN).bold(),
+    );
+    canvas.print(
+        area.x + 15,
+        y,
+        "[Alt+r] rechazar",
+        Style::new().fg(RED).bold(),
+    );
+    canvas.print(
+        area.x + 29,
+        y,
+        "[Alt+m] modificar",
+        Style::new().fg(YELLOW).bold(),
+    );
+    canvas.print(
+        area.x + 44,
+        y,
+        "requiere Enter de confirmación",
+        Style::new().fg(DIM),
+    );
 }
 
 fn change_label(entry: &crate::state::FileEntry) -> String {
@@ -709,9 +896,17 @@ fn review_status_color(status: &str) -> Color {
 
 fn review_status_bg(status: &str) -> Color {
     let normalized = status.to_ascii_lowercase();
-    if normalized.contains("reject") || normalized.contains("fail") || normalized.contains("rechaz") {
-        Color::Rgb { r: 58, g: 14, b: 18 }
-    } else if normalized.contains("observ") || normalized.contains("changes") || normalized.contains("modify") {
+    if normalized.contains("reject") || normalized.contains("fail") || normalized.contains("rechaz")
+    {
+        Color::Rgb {
+            r: 58,
+            g: 14,
+            b: 18,
+        }
+    } else if normalized.contains("observ")
+        || normalized.contains("changes")
+        || normalized.contains("modify")
+    {
         Color::Rgb { r: 42, g: 32, b: 8 }
     } else {
         Color::Rgb { r: 8, g: 52, b: 29 }
@@ -720,9 +915,13 @@ fn review_status_bg(status: &str) -> Color {
 
 fn review_status_label(status: &str) -> &'static str {
     let normalized = status.to_ascii_lowercase();
-    if normalized.contains("reject") || normalized.contains("fail") || normalized.contains("rechaz") {
+    if normalized.contains("reject") || normalized.contains("fail") || normalized.contains("rechaz")
+    {
         "RECHAZADO"
-    } else if normalized.contains("observ") || normalized.contains("changes") || normalized.contains("modify") {
+    } else if normalized.contains("observ")
+        || normalized.contains("changes")
+        || normalized.contains("modify")
+    {
         "APROBADO CON OBSERVACIONES"
     } else {
         "APROBADO"

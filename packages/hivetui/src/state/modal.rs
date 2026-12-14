@@ -62,7 +62,7 @@ pub struct InfoModalState {
 
 #[derive(Debug, Clone, Default)]
 pub struct PlanApprovalState {
-    pub selected: usize,  // 0=auto, 1=approval, 2=suggest, 3=cancel
+    pub selected: usize, // 0=auto, 1=approval, 2=suggest, 3=cancel
 }
 
 /// Una herramienta en modo `approval` espera que la persona la autorice.
@@ -144,12 +144,12 @@ impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Providers => "Providers",
-            Self::Models    => "Modelos",
-            Self::Agents    => "Agentes",
-            Self::Mcp       => "MCP",
-            Self::Skills    => "Skills",
-            Self::Github    => "GitHub",
-            Self::Telegram  => "Telegram",
+            Self::Models => "Modelos",
+            Self::Agents => "Agentes",
+            Self::Mcp => "MCP",
+            Self::Skills => "Skills",
+            Self::Github => "GitHub",
+            Self::Telegram => "Telegram",
         }
     }
 
@@ -178,11 +178,18 @@ pub struct SettingsProvider {
     /// Modelos llm habilitados del provider (los envía Bun ya filtrados).
     pub models: Vec<String>,
     pub model_names: std::collections::HashMap<String, String>,
+    /// Modelo que el backend está montando y su texto de progreso (vacíos si no hay carga).
+    pub loading_model: String,
+    pub loading_text: String,
 }
 
 impl SettingsProvider {
     pub fn model_name<'a>(&'a self, id: &'a str) -> &'a str {
-        self.model_names.get(id).filter(|name| !name.trim().is_empty()).map(String::as_str).unwrap_or(id)
+        self.model_names
+            .get(id)
+            .filter(|name| !name.trim().is_empty())
+            .map(String::as_str)
+            .unwrap_or(id)
     }
 
     /// ¿El usuario tiene que escribir una API key para poder usar este provider?
@@ -217,8 +224,8 @@ pub enum ProviderKeyState {
 impl ProviderKeyState {
     pub fn glyph(self) -> &'static str {
         match self {
-            Self::Ready       => "✓",
-            Self::Missing     => "?",
+            Self::Ready => "✓",
+            Self::Missing => "?",
             Self::BrowserLogin => "~",
         }
     }
@@ -226,8 +233,8 @@ impl ProviderKeyState {
     /// Explicación para el footer del hub.
     pub fn hint(self) -> &'static str {
         match self {
-            Self::Ready       => "clave guardada",
-            Self::Missing     => "falta API key",
+            Self::Ready => "clave guardada",
+            Self::Missing => "falta API key",
             Self::BrowserLogin => "login de navegador",
         }
     }
@@ -283,8 +290,13 @@ pub struct SettingsHubState {
 /// Sin provider activo no hay modelos que ofrecer, así que el tab muestra los
 /// un estado vacío y remite al tab Providers para activar uno.
 pub enum ModelRows<'a> {
-    NeedProvider { providers: Vec<&'a SettingsProvider> },
-    Models { provider_id: &'a str, models: &'a [String] },
+    NeedProvider {
+        providers: Vec<&'a SettingsProvider>,
+    },
+    Models {
+        provider_id: &'a str,
+        models: &'a [String],
+    },
 }
 
 impl SettingsHubState {
@@ -310,8 +322,12 @@ impl SettingsHubState {
 
     pub fn keep_selection_visible(&mut self, visible: usize) {
         self.select_row(self.selected_row);
-        self.scroll_offset = self.scroll_offset.min(self.row_count().saturating_sub(visible));
-        if self.selected_row < self.scroll_offset { self.scroll_offset = self.selected_row; }
+        self.scroll_offset = self
+            .scroll_offset
+            .min(self.row_count().saturating_sub(visible));
+        if self.selected_row < self.scroll_offset {
+            self.scroll_offset = self.selected_row;
+        }
         if visible > 0 && self.selected_row >= self.scroll_offset + visible {
             self.scroll_offset = self.selected_row.saturating_sub(visible - 1);
         }
@@ -340,7 +356,9 @@ impl SettingsHubState {
                 models: &p.models,
             },
             // Nunca ofrecer providers inactivos desde el tab Modelos.
-            _ => ModelRows::NeedProvider { providers: self.providers.iter().filter(|p| p.is_active).collect() },
+            _ => ModelRows::NeedProvider {
+                providers: self.providers.iter().filter(|p| p.is_active).collect(),
+            },
         }
     }
 
@@ -381,6 +399,8 @@ mod tests {
             browser_login: false,
             models: models.iter().map(|m| m.to_string()).collect(),
             model_names: Default::default(),
+            loading_model: String::new(),
+            loading_text: String::new(),
         }
     }
 
@@ -388,17 +408,26 @@ mod tests {
     fn con_provider_activo_solo_sale_sus_modelos() {
         let mut hub = SettingsHubState::default();
         hub.providers = vec![
-            provider("nvidia", false, &["nvidia/kimi-k3", "nvidia/gemma-4-31b-it"]),
+            provider(
+                "nvidia",
+                false,
+                &["nvidia/kimi-k3", "nvidia/gemma-4-31b-it"],
+            ),
             provider("hiveagents", true, &["Qwen3.6-35B-A3B-UD-Q4_K_M.gguf"]),
         ];
 
         match hub.model_rows() {
-            ModelRows::Models { provider_id, models } => {
+            ModelRows::Models {
+                provider_id,
+                models,
+            } => {
                 assert_eq!(provider_id, "hiveagents");
                 // Ningún modelo de otro provider se cuela en la lista.
                 assert_eq!(models, &["Qwen3.6-35B-A3B-UD-Q4_K_M.gguf".to_string()]);
             }
-            ModelRows::NeedProvider { .. } => panic!("debía listar los modelos del provider activo"),
+            ModelRows::NeedProvider { .. } => {
+                panic!("debía listar los modelos del provider activo")
+            }
         }
         assert_eq!(hub.model_row_count(), 1);
     }
@@ -428,7 +457,9 @@ mod tests {
     #[test]
     fn sin_ningun_provider_el_tab_no_rompe() {
         let hub = SettingsHubState::default();
-        assert!(matches!(hub.model_rows(), ModelRows::NeedProvider { providers } if providers.is_empty()));
+        assert!(
+            matches!(hub.model_rows(), ModelRows::NeedProvider { providers } if providers.is_empty())
+        );
         assert_eq!(hub.model_row_count(), 0);
     }
 
@@ -473,7 +504,11 @@ mod tests {
         assert_ne!(glyphs[0], glyphs[1]);
         assert_ne!(glyphs[1], glyphs[2]);
         assert_ne!(glyphs[0], glyphs[2]);
-        for state in [ProviderKeyState::Ready, ProviderKeyState::Missing, ProviderKeyState::BrowserLogin] {
+        for state in [
+            ProviderKeyState::Ready,
+            ProviderKeyState::Missing,
+            ProviderKeyState::BrowserLogin,
+        ] {
             assert!(!state.hint().is_empty());
         }
     }
@@ -487,7 +522,11 @@ mod tests {
         browser.has_key = false;
         browser.browser_login = true;
 
-        hub.providers = vec![provider("anthropic", true, &["claude-opus-4-6"]), sin_clave, browser];
+        hub.providers = vec![
+            provider("anthropic", true, &["claude-opus-4-6"]),
+            sin_clave,
+            browser,
+        ];
 
         assert_eq!(hub.missing_key_count(), 1);
     }

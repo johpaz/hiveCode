@@ -1,6 +1,6 @@
 use crate::{
     state::AppState,
-    term::{Canvas, Rect, Style, BG_CONFLICT, RED},
+    term::{BG_CONFLICT, Canvas, RED, Rect, Style},
 };
 
 pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
@@ -11,11 +11,7 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let row = area.y;
 
     // fondo rojo oscuro
-    canvas.fill_rect(
-        area,
-        ' ',
-        Style::new().fg(RED).bg(BG_CONFLICT),
-    );
+    canvas.fill_rect(area, ' ', Style::new().fg(RED).bg(BG_CONFLICT));
 
     // Construir partes del mensaje
     let agents = format!("{} ↔ {}", conflict.agent_a, conflict.agent_b);

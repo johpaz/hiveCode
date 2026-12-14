@@ -1,6 +1,9 @@
 use crate::{
     state::{AppState, RiskLevel, Role, WorkerStatus},
-    term::{Canvas, Rect, Style, AMBER, AMBER_BRIGHT, AMBER_DIM, DIM, GREEN, RED, SECONDARY, WHITE, YELLOW, BG_ELEVATED},
+    term::{
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, Canvas, DIM, GREEN, RED, Rect, SECONDARY,
+        Style, WHITE, YELLOW,
+    },
     widgets::components::{agent_display_name, render_scrollbar, worker_color},
 };
 
@@ -55,7 +58,9 @@ fn render_compact_turns(canvas: &mut Canvas, area: Rect, state: &AppState, expan
 
     let mut y = area.y + entries_h.saturating_sub(count as u16);
     for idx in indices.into_iter().skip(start) {
-        if y >= area.y + entries_h { break; }
+        if y >= area.y + entries_h {
+            break;
+        }
         let entry = &state.history.entries[idx];
 
         if let Some(ref agent_name) = entry.agent {
@@ -67,7 +72,11 @@ fn render_compact_turns(canvas: &mut Canvas, area: Rect, state: &AppState, expan
 
             // Primera línea de contenido — limpiada y acotada para la vista compacta
             let label_end = area.x + 1 + label.chars().count() as u16 + 1;
-            let ts_width = entry.timestamp.as_ref().map(|t| t.chars().count() as u16 + 3).unwrap_or(3);
+            let ts_width = entry
+                .timestamp
+                .as_ref()
+                .map(|t| t.chars().count() as u16 + 3)
+                .unwrap_or(3);
             let content_avail = area.right().saturating_sub(label_end + ts_width + 2) as usize;
             // Limitar a 60 chars máximo para evitar que líneas largas llenen toda la fila
             let preview_limit = content_avail.min(60);
@@ -81,24 +90,39 @@ fn render_compact_turns(canvas: &mut Canvas, area: Rect, state: &AppState, expan
                 canvas.print(ts_x, y, ts, Style::new().fg(DIM));
             }
 
-            let ellipsis = if entry.content.lines().count() > 1 || entry.content.len() > avail_w.saturating_sub(label.len() + 4) { "…" } else { "✓" };
+            let ellipsis = if entry.content.lines().count() > 1
+                || entry.content.len() > avail_w.saturating_sub(label.len() + 4)
+            {
+                "…"
+            } else {
+                "✓"
+            };
             let check_x = area.right().saturating_sub(2);
             canvas.print(check_x, y, ellipsis, Style::new().fg(DIM));
         } else {
             let (prefix, pfx_style) = match entry.role {
-                Role::User      => (USER_COMPACT_PREFIX, Style::new().fg(AMBER_DIM)),
+                Role::User => (USER_COMPACT_PREFIX, Style::new().fg(AMBER_DIM)),
                 Role::Assistant => ("  ", Style::new().fg(DIM)),
-                Role::System    => ("⚙ ", Style::new().fg(DIM)),
-                Role::Shell     => ("$ ", Style::new().fg(DIM)),
-                Role::Thinking  => ("… ", Style::new().fg(DIM)),
+                Role::System => ("⚙ ", Style::new().fg(DIM)),
+                Role::Shell => ("$ ", Style::new().fg(DIM)),
+                Role::Thinking => ("… ", Style::new().fg(DIM)),
             };
 
             let max_content = avail_w.saturating_sub(prefix.chars().count() + 3).min(80);
             let shown = clean_preview(&entry.content, max_content);
-            let ellipsis = if entry.content.lines().count() > 1 || entry.content.len() > avail_w { "…" } else { "✓" };
+            let ellipsis = if entry.content.lines().count() > 1 || entry.content.len() > avail_w {
+                "…"
+            } else {
+                "✓"
+            };
 
             canvas.print(area.x + 1, y, prefix, pfx_style);
-            canvas.print(area.x + 1 + prefix.chars().count() as u16, y, &shown, Style::new().fg(DIM));
+            canvas.print(
+                area.x + 1 + prefix.chars().count() as u16,
+                y,
+                &shown,
+                Style::new().fg(DIM),
+            );
             let check_x = area.right().saturating_sub(2);
             canvas.print(check_x, y, ellipsis, Style::new().fg(DIM));
         }
@@ -107,25 +131,32 @@ fn render_compact_turns(canvas: &mut Canvas, area: Rect, state: &AppState, expan
     }
 
     // Separador en la última fila del área compacta (nunca pisa las entradas)
-    let sep: String = std::iter::repeat('─').take(area.w as usize).collect();
-    canvas.print(area.x, area.bottom().saturating_sub(1), &sep, Style::new().fg(AMBER_DIM));
+    let sep: String = std::iter::repeat_n('─', area.w as usize).collect();
+    canvas.print(
+        area.x,
+        area.bottom().saturating_sub(1),
+        &sep,
+        Style::new().fg(AMBER_DIM),
+    );
 }
 
 // ── Turn actual: expandido con markdown + actividad live + filemap ────────────
 
 fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_idx: usize) {
-    if area.h < 2 { return; }
+    if area.h < 2 {
+        return;
+    }
 
     let entry = &state.history.entries[last_idx];
     let mut y = area.y;
 
     // Cabecera: la pregunta del usuario (rol User) o el prefix del turn
     let (prefix, pfx_style) = match entry.role {
-        Role::User      => ("▸ ", Style::new().fg(AMBER).bold()),
+        Role::User => ("▸ ", Style::new().fg(AMBER).bold()),
         Role::Assistant => ("  ", Style::new().fg(SECONDARY)),
-        Role::System    => ("⚙ ", Style::new().fg(DIM)),
-        Role::Shell     => ("$ ", Style::new().fg(GREEN)),
-        Role::Thinking  => ("… ", Style::new().fg(DIM)),
+        Role::System => ("⚙ ", Style::new().fg(DIM)),
+        Role::Shell => ("$ ", Style::new().fg(GREEN)),
+        Role::Thinking => ("… ", Style::new().fg(DIM)),
     };
 
     // Mostrar la pregunta del usuario siempre como cabecera:
@@ -135,18 +166,32 @@ fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_
         Role::User => Some(entry.content.as_str()),
         Role::Assistant if last_idx > 0 => {
             let prev = &state.history.entries[last_idx - 1];
-            if prev.role == Role::User { Some(prev.content.as_str()) } else { None }
+            if prev.role == Role::User {
+                Some(prev.content.as_str())
+            } else {
+                None
+            }
         }
         _ => None,
     };
 
     if let Some(q) = question {
-        let q_line: String = q.lines().next().unwrap_or("").chars()
-            .take(area.w.saturating_sub(4 + USER_LABEL.chars().count() as u16) as usize).collect();
+        let q_line: String = q
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(area.w.saturating_sub(4 + USER_LABEL.chars().count() as u16) as usize)
+            .collect();
         canvas.print(area.x + 1, y, USER_LABEL, Style::new().fg(AMBER_DIM).bold());
         let label_w = USER_LABEL.chars().count() as u16;
         canvas.print(area.x + 1 + label_w, y, "▸ ", Style::new().fg(AMBER).bold());
-        canvas.print(area.x + 3 + label_w, y, &q_line, Style::new().fg(WHITE).bold());
+        canvas.print(
+            area.x + 3 + label_w,
+            y,
+            &q_line,
+            Style::new().fg(WHITE).bold(),
+        );
         y += 1;
     }
 
@@ -210,12 +255,7 @@ fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_
         if response_overflows {
             render_scrollbar(
                 canvas,
-                Rect::new(
-                    area.right().saturating_sub(1),
-                    body_y,
-                    1,
-                    visible_h as u16,
-                ),
+                Rect::new(area.right().saturating_sub(1), body_y, 1, visible_h as u16),
                 response_lines.len(),
                 scroll,
                 Style::new().fg(AMBER_DIM),
@@ -235,27 +275,50 @@ fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_
     } else {
         // Shell / Thinking: mostrar tal cual con prefix
         canvas.print(area.x + 1, y, prefix, pfx_style);
-        let shown: String = entry.content.lines().next().unwrap_or("").chars().take(content_w).collect();
-        canvas.print(area.x + 1 + prefix.len() as u16, y, &shown, Style::new().fg(SECONDARY));
+        let shown: String = entry
+            .content
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(content_w)
+            .collect();
+        canvas.print(
+            area.x + 1 + prefix.len() as u16,
+            y,
+            &shown,
+            Style::new().fg(SECONDARY),
+        );
     }
 
     // Filemap inline: archivos producidos en este task
-    if !response_overflows && !state.filemap.entries.is_empty() && y < area.bottom().saturating_sub(2) {
+    if !response_overflows
+        && !state.filemap.entries.is_empty()
+        && y < area.bottom().saturating_sub(2)
+    {
         y += 1;
         let max_files = (area.bottom().saturating_sub(y + 1)) as usize;
         for entry in state.filemap.entries.iter().take(max_files) {
-            if y >= area.bottom().saturating_sub(1) { break; }
+            if y >= area.bottom().saturating_sub(1) {
+                break;
+            }
             let dot_color = match entry.risk {
-                RiskLevel::Low      => GREEN,
-                RiskLevel::Medium   => YELLOW,
-                RiskLevel::High     => AMBER,
+                RiskLevel::Low => GREEN,
+                RiskLevel::Medium => YELLOW,
+                RiskLevel::High => AMBER,
                 RiskLevel::Critical => RED,
             };
             canvas.print(area.x + 2, y, "·", Style::new().fg(dot_color));
-            let path: String = entry.path.chars().take(area.w.saturating_sub(6) as usize).collect();
+            let path: String = entry
+                .path
+                .chars()
+                .take(area.w.saturating_sub(6) as usize)
+                .collect();
             canvas.print(area.x + 4, y, &path, Style::new().fg(DIM));
             if !entry.operation.is_empty() {
-                let op_x = area.right().saturating_sub(entry.operation.len() as u16 + 1);
+                let op_x = area
+                    .right()
+                    .saturating_sub(entry.operation.len() as u16 + 1);
                 canvas.print(op_x, y, &entry.operation, Style::new().fg(DIM));
             }
             y += 1;
@@ -268,7 +331,10 @@ fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_
 fn render_live_activity(canvas: &mut Canvas, area: Rect, state: &AppState, start_y: u16) {
     let mut y = start_y;
 
-    let active_workers: Vec<_> = state.workers.workers.iter()
+    let active_workers: Vec<_> = state
+        .workers
+        .workers
+        .iter()
         .filter(|w| matches!(w.status, WorkerStatus::Running))
         .collect();
 
@@ -279,27 +345,50 @@ fn render_live_activity(canvas: &mut Canvas, area: Rect, state: &AppState, start
     // Agentes activos: workers en running + quien tiene una tool en vuelo.
     let mut agents: Vec<String> = Vec::new();
     for w in &active_workers {
-        let name = if w.display_name.is_empty() { agent_display_name(&w.name) } else { w.display_name.clone() };
-        if !agents.contains(&name) { agents.push(name); }
+        let name = if w.display_name.is_empty() {
+            agent_display_name(&w.name)
+        } else {
+            w.display_name.clone()
+        };
+        if !agents.contains(&name) {
+            agents.push(name);
+        }
     }
-    let mut calls: Vec<&crate::state::ToolCall> = state.swarm.in_flight.values()
+    let mut calls: Vec<&crate::state::ToolCall> = state
+        .swarm
+        .in_flight
+        .values()
         .filter(|c| !c.settled)
         .collect();
-    calls.sort_by(|a, b| a.started_at.cmp(&b.started_at).then_with(|| a.call_id.cmp(&b.call_id)));
+    calls.sort_by(|a, b| {
+        a.started_at
+            .cmp(&b.started_at)
+            .then_with(|| a.call_id.cmp(&b.call_id))
+    });
     for c in &calls {
         let name = agent_display_name(&c.agent);
-        if !agents.contains(&name) { agents.push(name); }
+        if !agents.contains(&name) {
+            agents.push(name);
+        }
     }
 
     // Header: quién trabaja (todos los agentes) o procesamiento genérico
     if !agents.is_empty() {
-        let col = active_workers.first()
+        let col = active_workers
+            .first()
             .map(|w| worker_color(&w.name))
             .or_else(|| calls.first().map(|c| worker_color(&c.agent)))
             .unwrap_or(AMBER_BRIGHT);
-        let verb = if agents.len() == 1 { "está trabajando" } else { "están trabajando" };
+        let verb = if agents.len() == 1 {
+            "está trabajando"
+        } else {
+            "están trabajando"
+        };
         let header = format!("{} {} {}…", spinner, agents.join(" · "), verb);
-        let shown: String = header.chars().take(area.w.saturating_sub(4) as usize).collect();
+        let shown: String = header
+            .chars()
+            .take(area.w.saturating_sub(4) as usize)
+            .collect();
         canvas.print(area.x + 2, y, &shown, Style::new().fg(col).bold());
         y += 1;
     } else if !state.thought.chunks.is_empty() {
@@ -325,7 +414,11 @@ fn render_live_activity(canvas: &mut Canvas, area: Rect, state: &AppState, start
             c.tool,
             c.args_summary.replace('\n', " "),
         );
-        let shown: String = line.trim_end().chars().take(area.w.saturating_sub(6) as usize).collect();
+        let shown: String = line
+            .trim_end()
+            .chars()
+            .take(area.w.saturating_sub(6) as usize)
+            .collect();
         canvas.print(area.x + 3, y, &shown, Style::new().fg(c.bee_state.color()));
         y += 1;
     }
@@ -353,30 +446,48 @@ fn render_live_activity(canvas: &mut Canvas, area: Rect, state: &AppState, start
         };
         let start = chunks.len().saturating_sub(avail_h);
         for chunk in chunks.iter().skip(start) {
-            if y >= area.bottom().saturating_sub(1) { break; }
+            if y >= area.bottom().saturating_sub(1) {
+                break;
+            }
             let col = worker_color(&chunk.coordinator);
-            let (prefix, prefix_style, content_style) = if chunk.phase.contains("think") || chunk.phase.contains("reason") {
-                ("↳ ", Style::new().fg(DIM), Style::new().fg(DIM))
-            } else {
-                ("⬡ ", Style::new().fg(col).bold(), Style::new().fg(SECONDARY))
-            };
+            let (prefix, prefix_style, content_style) =
+                if chunk.phase.contains("think") || chunk.phase.contains("reason") {
+                    ("↳ ", Style::new().fg(DIM), Style::new().fg(DIM))
+                } else {
+                    (
+                        "⬡ ",
+                        Style::new().fg(col).bold(),
+                        Style::new().fg(SECONDARY),
+                    )
+                };
             canvas.print(area.x + 2, y, prefix, prefix_style);
             let avail = area.w.saturating_sub(5) as usize;
             // Strip <think>/<\/think> XML tags so raw model reasoning doesn't pollute the live feed
             let clean = chunk.content.replace("<think>", "").replace("</think>", "");
             let shown: String = clean.chars().take(avail).collect();
-            if shown.trim().is_empty() { continue; }
+            if shown.trim().is_empty() {
+                continue;
+            }
             canvas.print(area.x + 4, y, &shown, content_style);
             y += 1;
         }
     } else if !active_workers.is_empty() {
         for w in active_workers.iter().take(3) {
-            if y >= area.bottom().saturating_sub(1) { break; }
+            if y >= area.bottom().saturating_sub(1) {
+                break;
+            }
             let wcolor = worker_color(&w.name);
-            let display = if w.display_name.is_empty() { agent_display_name(&w.name) } else { w.display_name.clone() };
+            let display = if w.display_name.is_empty() {
+                agent_display_name(&w.name)
+            } else {
+                w.display_name.clone()
+            };
             let activity = w.activity.as_deref().or(w.detail.as_deref()).unwrap_or("");
             let line = format!("⬡ {} · {}", display, activity);
-            let shown: String = line.chars().take((area.w.saturating_sub(4)) as usize).collect();
+            let shown: String = line
+                .chars()
+                .take((area.w.saturating_sub(4)) as usize)
+                .collect();
             canvas.print(area.x + 2, y, &shown, Style::new().fg(wcolor));
             y += 1;
         }
@@ -389,7 +500,12 @@ fn render_live_activity(canvas: &mut Canvas, area: Rect, state: &AppState, start
 
 fn render_empty(canvas: &mut Canvas, area: Rect, _state: &AppState) {
     let y = area.y + area.h / 3;
-    canvas.print(area.x + 2, y, "Escribe tu primera tarea y presiona Enter", Style::new().fg(DIM));
+    canvas.print(
+        area.x + 2,
+        y,
+        "Escribe tu primera tarea y presiona Enter",
+        Style::new().fg(DIM),
+    );
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -439,8 +555,10 @@ struct ResponseLine {
 fn clean_preview(content: &str, max_chars: usize) -> String {
     // Quitar wrapper <system> si existe
     let stripped = if content.trim_start().starts_with("<system>") {
-        let inner = content.trim_start()
-            .strip_prefix("<system>").unwrap_or(content)
+        let inner = content
+            .trim_start()
+            .strip_prefix("<system>")
+            .unwrap_or(content)
             .trim_start();
         // Quitar </system> si está al final
         if let Some(end) = inner.find("</system>") {
@@ -453,12 +571,16 @@ fn clean_preview(content: &str, max_chars: usize) -> String {
     };
 
     // Primera línea no vacía
-    let first = stripped.lines()
+    let first = stripped
+        .lines()
         .map(|l| l.trim())
         .find(|l| !l.is_empty())
         .unwrap_or("");
 
-    crate::ui::strip_inline(first).chars().take(max_chars).collect()
+    crate::ui::strip_inline(first)
+        .chars()
+        .take(max_chars)
+        .collect()
 }
 
 fn build_response_lines(content: &str, width: usize) -> Vec<ResponseLine> {
@@ -484,13 +606,13 @@ fn print_line_with_inline_code(
     base_style: Style,
     code_style: Style,
 ) {
-    let mut chars = line.chars().peekable();
+    let chars = line.chars().peekable();
     let mut cx = x;
     let mut in_code = false;
     let mut buf = String::new();
     let mut drawn = 0usize;
 
-    while let Some(ch) = chars.next() {
+    for ch in chars {
         if drawn >= max_width {
             break;
         }
@@ -641,10 +763,12 @@ mod tests {
         let mut canvas = Canvas::new(48, 12);
         render(&mut canvas, Rect::new(0, 0, 48, 12), &state);
 
-        assert!(canvas
-            .to_text_rows()
-            .iter()
-            .any(|row| row.contains("resultado completo visible")));
+        assert!(
+            canvas
+                .to_text_rows()
+                .iter()
+                .any(|row| row.contains("resultado completo visible"))
+        );
     }
 
     #[test]

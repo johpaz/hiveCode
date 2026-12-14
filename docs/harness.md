@@ -1,23 +1,19 @@
-# Harness y enjambre
+# Agente
 
-## Rutas
-El harness pesa la tarea (el enunciado y hechos del proyecto: ¿hay suite de pruebas?, ¿toca varios
-módulos?, ¿hay una orden de mutar?) y elige:
+hivecode ejecuta **un agente**, BEE, con todas las herramientas de lectura y escritura. No hay rutas
+por tipo de tarea, ni roles fijos, ni sub‑agentes, ni delegación: por qué, en
+[`rust-port.md`](./rust-port.md).
 
-- **conversation**: responde, sin cambios.
-- **scoped**: un cambio acotado, con verificación determinista al final.
-- **feature**: BEE delega en workers, hay Quality Gate y hasta 2 ciclos de reparación.
+## Comprobar el cambio
+BEE ejecuta las pruebas, los tipos y la compilación del proyecto con `verify_run` (detecta el
+ecosistema: Rust, Python, Node, Go, Java, .NET…) cuando le conviene; no hay un paso de verificación
+ni ciclos de reparación impuestos.
 
-La ruta y sus señales quedan en el historial (`history --json`).
+## Presupuesto
+Opcional: `HIVECODE_BUDGET_MODEL_CALLS|TOOL_CALLS|OUTPUT_TOKENS|MINUTES`. Sin ellas no hay tope
+(el agente recibe señales de recursos, no límites ocultos). `HIVECODE_AGENT_MAX_TURNS` acota los
+turnos (200 por defecto).
 
-## Verificación
-Determinista, la ejecuta el harness (no el modelo): detecta el ecosistema y corre pruebas, tipos y
-compilación. Resultado `pass`, `fail` o `skipped` (p. ej. dependencias de Node sin instalar).
-
-## Enjambre (`--swarm`)
-BEE lidera con `task_delegate`, `task_delegate_group` (en paralelo, con `after` entre tareas),
-`task_revise`, `task_status` y `wait_for`. Perfiles: `bee`, `scout`, `builder`, `verifier`, `spider`;
-especialidades: backend, frontend, data, devops, integration, repository, security, acceptance, web.
-Cada builder trabaja en su propia copia; todos comparten un único presupuesto
-(`HIVECODE_BUDGET_MODEL_CALLS|TOOL_CALLS|OUTPUT_TOKENS|MINUTES`). El informe del scout se reutiliza
-si el proyecto no cambió.
+## Modo `plan`
+Si la tarea pide cambios, BEE responde con un plan y termina con una línea `[PLAN]`; eso activa la
+aprobación en la TUI (`/approve auto|review`, `/reject`).

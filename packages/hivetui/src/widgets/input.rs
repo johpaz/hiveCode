@@ -1,21 +1,28 @@
 use crate::{
     state::{AppState, ReplMode},
     term::{
-        Canvas, Cell, Color, Rect, Style,
-        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, DIM, RED, WHITE,
+        AMBER, AMBER_BRIGHT, AMBER_DIM, BG_ELEVATED, BG_PANEL, Canvas, Cell, Color, DIM, RED, Rect,
+        Style, WHITE,
     },
 };
 
 // 8-frame color cycle for the 🐝 emoji (matching 200ms × 8 = 1.6s loop)
 const BEE_COLORS: [Color; 8] = [
-    DIM, DIM, AMBER_DIM, AMBER, AMBER_BRIGHT, AMBER, AMBER_DIM, DIM,
+    DIM,
+    DIM,
+    AMBER_DIM,
+    AMBER,
+    AMBER_BRIGHT,
+    AMBER,
+    AMBER_DIM,
+    DIM,
 ];
 
 pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.fill_rect(area, ' ', Style::new().bg(BG_PANEL));
 
     // Flat top border — single separator line
-    let border_line: String = std::iter::repeat('─').take(area.w as usize).collect();
+    let border_line: String = std::iter::repeat_n('─', area.w as usize).collect();
     canvas.print(area.x, area.y, &border_line, Style::new().fg(AMBER_DIM));
 
     let y = area.y + 1;
@@ -28,7 +35,11 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     canvas.print(area.x + 3, y, "⬡", Style::new().fg(AMBER_BRIGHT).bold());
 
     // ⛔ stop — always visible; red when conflict active, dim otherwise
-    let stop_color = if !state.conflicts.entries.is_empty() { RED } else { DIM };
+    let stop_color = if !state.conflicts.entries.is_empty() {
+        RED
+    } else {
+        DIM
+    };
     let stop_x = area.right().saturating_sub(3);
     canvas.print(stop_x, y, "⛔", Style::new().fg(stop_color));
 
@@ -49,14 +60,23 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
     let input_end = hint_x.saturating_sub(1);
     if input_end > input_x {
         let iw = input_end - input_x;
-        canvas.fill_rect(Rect::new(input_x, y, iw, 1), ' ', Style::new().bg(BG_ELEVATED));
+        canvas.fill_rect(
+            Rect::new(input_x, y, iw, 1),
+            ' ',
+            Style::new().bg(BG_ELEVATED),
+        );
     }
 
     // Input text
     let badge_reserve = badge_w + 4 + 3; // badge + gap + stop
     let available = area.w.saturating_sub(5 + badge_reserve) as usize;
     let visible = state.input.visible_segment(available);
-    canvas.print(area.x + 5, y, &visible.text, Style::new().fg(WHITE).bg(BG_ELEVATED));
+    canvas.print(
+        area.x + 5,
+        y,
+        &visible.text,
+        Style::new().fg(WHITE).bg(BG_ELEVATED),
+    );
 
     // Cursor — always visible, shows the character underneath (inverted) so the
     // first typed character is never hidden.
@@ -66,11 +86,16 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
             .saturating_add(5)
             .saturating_add(visible.cursor_column as u16)
             .min(badge_x.saturating_sub(2));
-        let ch_under = visible.text
+        let ch_under = visible
+            .text
             .chars()
             .nth(visible.cursor_column)
             .unwrap_or(' ');
-        canvas.put(cursor_x, y, Cell::new(ch_under, Style::new().fg(Color::Black).bg(AMBER).bold()));
+        canvas.put(
+            cursor_x,
+            y,
+            Cell::new(ch_under, Style::new().fg(Color::Black).bg(AMBER).bold()),
+        );
     }
 
     // Hint line (row 2)
@@ -91,8 +116,36 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
 fn mode_badge_style(mode: &ReplMode) -> (&'static str, Color, Color) {
     match mode {
-        ReplMode::Plan     => (" PLAN ",     Color::Rgb { r: 17, g: 24, b: 39  }, Color::Rgb { r: 74,  g: 158, b: 255 }),
-        ReplMode::Approval => (" APPROVAL ", Color::Rgb { r: 28, g: 20, b: 0   }, Color::Rgb { r: 252, g: 211, b: 77  }),
-        ReplMode::Auto     => (" AUTO ",     Color::Rgb { r: 5,  g: 31, b: 18  }, Color::Rgb { r: 74,  g: 222, b: 128 }),
+        ReplMode::Plan => (
+            " PLAN ",
+            Color::Rgb {
+                r: 17,
+                g: 24,
+                b: 39,
+            },
+            Color::Rgb {
+                r: 74,
+                g: 158,
+                b: 255,
+            },
+        ),
+        ReplMode::Approval => (
+            " APPROVAL ",
+            Color::Rgb { r: 28, g: 20, b: 0 },
+            Color::Rgb {
+                r: 252,
+                g: 211,
+                b: 77,
+            },
+        ),
+        ReplMode::Auto => (
+            " AUTO ",
+            Color::Rgb { r: 5, g: 31, b: 18 },
+            Color::Rgb {
+                r: 74,
+                g: 222,
+                b: 128,
+            },
+        ),
     }
 }

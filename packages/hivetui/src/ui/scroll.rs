@@ -1,4 +1,4 @@
-use crate::term::{Canvas, Rect, Style, DIM};
+use crate::term::{Canvas, DIM, Rect, Style};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ScrollbarState {
@@ -9,7 +9,11 @@ pub struct ScrollbarState {
 
 impl ScrollbarState {
     pub fn new(total: usize, viewport: usize, offset: usize) -> Self {
-        let mut state = Self { offset, total, viewport };
+        let mut state = Self {
+            offset,
+            total,
+            viewport,
+        };
         state.clamp();
         state
     }
@@ -81,7 +85,13 @@ pub fn render_vertical_scrollbar(
     }
 }
 
-pub fn render_subtle_scrollbar(canvas: &mut Canvas, area: Rect, total: usize, viewport: usize, offset: usize) {
+pub fn render_subtle_scrollbar(
+    canvas: &mut Canvas,
+    area: Rect,
+    total: usize,
+    viewport: usize,
+    offset: usize,
+) {
     render_vertical_scrollbar(
         canvas,
         area,

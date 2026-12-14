@@ -1,8 +1,9 @@
 # Desarrollo
 
 ## Requisitos
-La cadena de Rust de `rust-toolchain.toml`, `git` y el SDK en `../hiveRust/hiveSDK-Rust`. No hace
-falta Bun ni Node.
+La cadena de Rust de `rust-toolchain.toml` y `git`; en Linux, `libdbus-1-dev` y `pkg-config`. El SDK
+(`hive-agent-core`) se baja solo desde su release publicado (etiqueta fijada en `Cargo.toml`; para usar
+uno más nuevo, cambia la etiqueta). No hace falta Bun ni Node.
 
 ## Compilar y probar
 ```bash
@@ -17,7 +18,7 @@ Las pruebas no llaman a ningún modelo real: usan un servidor de modelo falso lo
 temporales y un `HIVE_HOME` aislado (nunca tocan tu perfil ni el llavero).
 
 ## Prueba con un proveedor real
-`scripts/real-check.sh PRESET MODELO [--swarm]` con `HIVECODE_API_KEY` (o `KEY_FILE`). Perfil y
+`scripts/real-check.sh PRESET MODELO` con `HIVECODE_API_KEY` (o `KEY_FILE`). Perfil y
 proyecto temporales, presupuesto acotado (40 llamadas al modelo, 120 de herramientas).
 
 ## Variables de entorno
@@ -29,4 +30,4 @@ proyecto temporales, presupuesto acotado (40 llamadas al modelo, 120 de herramie
 ## Publicar
 `scripts/release.sh patch|minor|major|X.Y.Z [--push]` sube la versión, crea el tag `vX.Y.Z` y, con
 `--push`, dispara `release.yml` (binarios para Linux x64/arm64 y macOS arm64/x64). CI y release
-descargan también el SDK; si es privado, define el secreto `SDK_TOKEN`.
+no necesitan nada más: el SDK es una dependencia de Cargo.
