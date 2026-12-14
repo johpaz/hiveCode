@@ -143,6 +143,7 @@ fn render_compact_turns(canvas: &mut Canvas, area: Rect, state: &AppState, expan
 // ── Turn actual: expandido con markdown + actividad live + filemap ────────────
 
 fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_idx: usize) {
+    state.history.max_scroll.set(Some(0));
     if area.h < 2 {
         return;
     }
@@ -228,6 +229,7 @@ fn render_expanded_turn(canvas: &mut Canvas, area: Rect, state: &AppState, last_
         let max_scroll = response_lines.len().saturating_sub(visible_h);
         let scroll = state.history.scroll.min(max_scroll);
         response_overflows = max_scroll > 0;
+        state.history.max_scroll.set(Some(max_scroll));
 
         for line in response_lines.iter().skip(scroll).take(visible_h) {
             if !line.spans.is_empty() {

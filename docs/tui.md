@@ -121,7 +121,7 @@ Estas teclas aprueban, rechazan o piden modificar **cambios de archivos** en mod
 
 ## Modo headless
 
-`HIVETUI_HEADLESS=1` hace que el binario emita fotogramas como NDJSON por stdout en vez de pintar la terminal. Es lo que usan las pruebas e2e de la TUI.
+`HIVETUI_HEADLESS=1` hace que el binario emita fotogramas como NDJSON por stdout en vez de pintar la terminal. Es lo que usan las pruebas de integración del CLI con la TUI real.
 
 ## Compilar y probar
 

@@ -1153,3 +1153,95 @@ fn welcome_screen_shows_the_coordinators_model_not_the_session_default() {
     assert!(frame.contains("deepseek-v4-pro"), "{frame}");
     assert!(!frame.contains("claude-3-5-sonnet"), "{frame}");
 }
+
+// ── Desplazar un mensaje largo dentro de la navegación entre mensajes ─────────
+
+#[test]
+fn a_long_message_can_be_scrolled_to_its_end_while_navigating_between_messages() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+    let mut state = base_state();
+    state.active_tab = TabId::Mesa;
+    state.show_welcome = false;
+    let body: String = (1..=120).map(|n| format!("línea {n}\n")).collect();
+    for (role, content) in [
+        (Role::User, "primera".to_string()),
+        (Role::Assistant, body),
+        (Role::User, "otra".to_string()),
+        (Role::Assistant, "respuesta corta".to_string()),
+    ] {
+        state.history.entries.push(HistoryEntry {
+            role,
+            content,
+            agent: Some("bee".into()),
+            timestamp: None,
+        });
+    }
+    state.history_nav_mode = true;
+    state.history.selected = Some(1);
+    let mut canvas = make_canvas(120, 30);
+    renderer::render(&mut canvas, &mut state);
+    let top = canvas.to_text_rows().join("\n");
+    assert!(top.contains("línea 1"), "{top}");
+    assert!(!top.contains("línea 120"));
+
+    // La rueda baja dentro del mensaje, sin saltar al siguiente.
+    let wheel = |state: &mut AppState, kind| {
+        hivetui::controller::handle_mouse_event(
+            state,
+            MouseEvent {
+                kind,
+                column: 5,
+                row: 5,
+                modifiers: KeyModifiers::NONE,
+            },
+        );
+    };
+    for _ in 0..80 {
+        wheel(&mut state, MouseEventKind::ScrollDown);
+        renderer::render(&mut canvas, &mut state);
+        if state.history.selected != Some(1) {
+            break;
+        }
+    }
+    assert_eq!(
+        state.history.selected,
+        Some(2),
+        "al llegar al final pasa al siguiente"
+    );
+
+    // Volver con la rueda arriba: llega al mensaje largo y puede subir hasta su inicio.
+    state.history.selected = Some(1);
+    state.history.scroll = 0;
+    renderer::render(&mut canvas, &mut state);
+    let max = state
+        .history
+        .max_scroll
+        .get()
+        .expect("el dibujo informa el máximo");
+    assert!(max > 50, "un mensaje de 120 líneas tiene recorrido: {max}");
+    for _ in 0..max {
+        hivetui::controller::handle_key_event(
+            &mut state,
+            KeyEvent::new(KeyCode::Down, KeyModifiers::NONE),
+        );
+    }
+    assert_eq!(state.history.selected, Some(1));
+    assert_eq!(
+        state.history.scroll, max,
+        "las flechas también bajan hasta el final"
+    );
+    renderer::render(&mut canvas, &mut state);
+    let bottom = canvas.to_text_rows().join("\n");
+    assert!(bottom.contains("línea 120"), "se ve el final:\n{bottom}");
+    // Fuera de la navegación no se acumula más allá del final.
+    state.history_nav_mode = false;
+    for _ in 0..40 {
+        wheel(&mut state, MouseEventKind::ScrollDown);
+    }
+    assert_eq!(state.history.scroll, max);
+    wheel(&mut state, MouseEventKind::ScrollUp);
+    assert!(
+        state.history.scroll < max,
+        "una sola vuelta de rueda ya sube"
+    );
+}

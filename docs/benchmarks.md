@@ -1,5 +1,7 @@
 # Benchmark de HiveCode
 
+> **Histórico.** Mide la versión 0.1.5 con el enjambre (`--swarm`), que se retiró en 0.2.0 (ver `docs/rust-port.md`, «Rediseño 0.2.0»). Las cifras no describen el binario actual.
+
 Medición del 20 de noviembre de 2026 de HiveCode 0.1.5 en Rust, compilado en release
 desde el árbol de trabajo sobre `e9b8455`, incluidos los cambios locales. Las
 corridas con un proveedor real usaron DeepSeek con `deepseek-flash`.

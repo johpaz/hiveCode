@@ -680,11 +680,21 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             state.history_hscroll = state.history_hscroll.saturating_add(2).min(5000);
             persist_hscroll_for_selected(state);
         }
-        (_, KeyCode::PageUp) if state.active_tab == TabId::Mesa && !state.history_nav_mode => {
-            state.history.scroll = state.history.scroll.saturating_sub(5);
+        (_, KeyCode::PageUp) if state.active_tab == TabId::Mesa => scroll_chat(state, -5),
+        (_, KeyCode::PageDown) if state.active_tab == TabId::Mesa => scroll_chat(state, 5),
+        (_, KeyCode::Up)
+            if state.active_tab == TabId::Mesa
+                && state.history_nav_mode
+                && state.input.value().is_empty() =>
+        {
+            scroll_chat(state, -1)
         }
-        (_, KeyCode::PageDown) if state.active_tab == TabId::Mesa && !state.history_nav_mode => {
-            state.history.scroll = state.history.scroll.saturating_add(5);
+        (_, KeyCode::Down)
+            if state.active_tab == TabId::Mesa
+                && state.history_nav_mode
+                && state.input.value().is_empty() =>
+        {
+            scroll_chat(state, 1)
         }
         (_, KeyCode::PageUp) if state.active_tab == TabId::Plan => {
             state.plan.scroll = state.plan.scroll.saturating_sub(5);
@@ -1167,14 +1177,8 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
         }
     }
     match mouse.kind {
-        MouseEventKind::ScrollUp if state.active_tab == TabId::Mesa && !state.history_nav_mode => {
-            state.history.scroll = state.history.scroll.saturating_sub(3);
-        }
-        MouseEventKind::ScrollDown
-            if state.active_tab == TabId::Mesa && !state.history_nav_mode =>
-        {
-            state.history.scroll = state.history.scroll.saturating_add(3);
-        }
+        MouseEventKind::ScrollUp if state.active_tab == TabId::Mesa => scroll_chat(state, -3),
+        MouseEventKind::ScrollDown if state.active_tab == TabId::Mesa => scroll_chat(state, 3),
         MouseEventKind::ScrollUp if state.active_tab == TabId::Plan => {
             match plan_scroll_target(state, mouse.column, mouse.row) {
                 PlanScrollTarget::Stream => state.plan.scroll = state.plan.scroll.saturating_sub(3),
@@ -1586,6 +1590,35 @@ fn tabbar_click(
 fn content_rect_from_size(state: &AppState, size: Option<(u16, u16)>) -> Option<crate::term::Rect> {
     let area = screen_rect_from_size(size)?;
     Some(layout_areas(area, &state.panels).content)
+}
+
+/// Desplaza el mensaje abierto. En la navegación entre mensajes, al llegar al borde (arriba o abajo)
+/// pasa al anterior o al siguiente; si no, solo se mueve dentro del mensaje, sin pasarse del final.
+fn scroll_chat(state: &mut AppState, delta: isize) {
+    let known_max = state.history.max_scroll.get();
+    let max = known_max.unwrap_or(0);
+    let scroll = state.history.scroll;
+    let next = if delta.is_negative() {
+        scroll.saturating_sub(delta.unsigned_abs())
+    } else {
+        let wanted = scroll.saturating_add(delta as usize);
+        match known_max {
+            Some(max) => wanted.min(max),
+            None => wanted,
+        }
+    };
+    if state.history_nav_mode {
+        let at_edge = if delta.is_negative() {
+            scroll == 0
+        } else {
+            scroll >= max
+        };
+        if at_edge {
+            move_history_selection(state, delta.signum());
+            return;
+        }
+    }
+    state.history.scroll = next;
 }
 
 fn move_history_selection(state: &mut AppState, delta: isize) {
