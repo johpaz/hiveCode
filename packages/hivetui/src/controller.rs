@@ -16,7 +16,7 @@ use crate::{
     },
     term::Rect,
     ui::{Axis, Constraint, HitAction, SplitPane, split_panes},
-    widgets::{command_popup, dashboard_layout, history, tabbar},
+    widgets::{command_popup, history, tabbar},
 };
 
 pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
@@ -431,35 +431,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
     // teclear "hola" en modo Auto envía /halt.
     let typing = accepts_text(state);
 
-    // Atajo global: `i` abre la ficha del especialista enfocado. No vive en el
-    // handler de ENJAMBRE porque la pregunta "¿qué puede hacer este?" aplica
-    // desde cualquier vista, y con el auto-routing el usuario no elige en qué
-    // pestaña está.
-    if key.code == KeyCode::Char('i') && !typing && matches!(state.modal, ModalState::None) {
-        // Con la ficha ya abierta, `i` avanza al siguiente: reabrir el primero
-        // cada vez es lo contrario de lo que uno espera al pulsar dos veces.
-        if state.ficha_agent.is_some() {
-            move_ficha_selection(state, 1);
-            return false;
-        }
-        let target = state
-            .focused_worker
-            .as_deref()
-            .and_then(|name| state.roster.resolve(name))
-            .map(|a| a.id.clone())
-            .or_else(|| state.roster.agents().first().map(|a| a.id.clone()));
-        match target {
-            Some(id) => {
-                state.ficha_agent = Some(id);
-                return false;
-            }
-            None => {
-                state.status_msg = "aún no hay roster del enjambre".to_string();
-                return false;
-            }
-        }
-    }
-
     // ── Popup de comandos / activo ─────────────────────────────────────────────
     if state.input.value().starts_with('/') && !state.history_nav_mode {
         match key.code {
@@ -518,44 +489,12 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                         });
                         return false;
                     }
-                    "/lupa" => {
-                        state.dashboard.office.expanded = !state.dashboard.office.expanded;
-                        return false;
-                    }
-                    "/directo" => {
-                        state.dashboard.office.paused = false;
-                        return false;
-                    }
                     "/logs" if arg.is_empty() => {
                         state.logs.visible = !state.logs.visible;
                         return false;
                     }
-                    // Skills live in the existing settings hub; a named agent opens its card.
                     "/habilidades" | "/skills" => {
-                        if let Some(agent) = state.roster.resolve(arg).filter(|_| !arg.is_empty()) {
-                            state.ficha_agent = Some(agent.id.clone());
-                        } else {
-                            open_skills_settings(state);
-                        }
-                        return false;
-                    }
-                    // `/ficha <agente>` abre la ficha directa.
-                    "/ficha" => {
-                        let target = if arg.is_empty() {
-                            state.focused_worker.clone()
-                        } else {
-                            state.roster.resolve(arg).map(|a| a.id.clone())
-                        };
-                        match target.and_then(|id| state.roster.resolve(&id).map(|_| id)) {
-                            Some(id) => {
-                                state.ficha_agent = Some(id);
-                                state.active_tab = TabId::Swarm;
-                                state.tab_locked = true;
-                            }
-                            None => {
-                                state.status_msg = format!("no encontré el agente «{arg}»");
-                            }
-                        }
+                        open_skills_settings(state);
                         return false;
                     }
                     "/quit" | "/exit" => {
@@ -627,21 +566,13 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         }
     }
 
-    if state.active_tab == TabId::Swarm
-        && handle_dashboard_key(state, key.code, key.modifiers, typing)
-    {
+    if handle_immersive_layout_key(state, key.code, key.modifiers, typing) {
         return false;
     }
 
-    if state.active_tab != TabId::Swarm
-        && handle_immersive_layout_key(state, key.code, key.modifiers, typing)
-    {
-        return false;
-    }
-
-    // Mientras welcome visible: 1-5 dismiss + cambiar tab; Esc solo dismiss
+    // Mientras welcome visible: 1-4 dismiss + cambiar tab; Esc solo dismiss
     if state.show_welcome && state.history.entries.is_empty() {
-        if let (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='5')) = (key.modifiers, key.code) {
+        if let (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='4')) = (key.modifiers, key.code) {
             state.show_welcome = false;
             if let Some(tab) = TabId::from_num(n as u8 - b'0') {
                 state.active_tab = tab;
@@ -693,8 +624,8 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             });
             state.pending_ipc.push(TuiMessage::RequestSettings);
         }
-        // Teclas 1-5 cambian de tab (solo cuando no se está escribiendo)
-        (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='5'))
+        // Teclas 1-4 cambian de tab (solo cuando no se está escribiendo)
+        (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='4'))
             if state.input.value().is_empty() && !state.history_nav_mode =>
         {
             if let Some(tab) = TabId::from_num(n as u8 - b'0') {
@@ -760,12 +691,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         }
         (_, KeyCode::PageDown) if state.active_tab == TabId::Plan => {
             state.plan.scroll = state.plan.scroll.saturating_add(5);
-        }
-        (_, KeyCode::PageUp) if state.active_tab == TabId::Swarm => {
-            crate::widgets::office::scroll(state, -8);
-        }
-        (_, KeyCode::PageDown) if state.active_tab == TabId::Swarm => {
-            crate::widgets::office::scroll(state, 8);
         }
         (_, KeyCode::PageUp) => {
             move_history_selection(state, -5);
@@ -835,14 +760,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         }
         (_, KeyCode::Down) if state.active_tab == TabId::Plan && state.input.value().is_empty() => {
             state.plan.scroll += 1;
-        }
-        (_, KeyCode::Up) if state.active_tab == TabId::Swarm && state.input.value().is_empty() => {
-            state.dashboard_scroll = state.dashboard_scroll.saturating_sub(1);
-        }
-        (_, KeyCode::Down)
-            if state.active_tab == TabId::Swarm && state.input.value().is_empty() =>
-        {
-            state.dashboard_scroll += 1;
         }
         (_, KeyCode::Up) if !state.history_nav_mode => state.input.history_up(),
         (_, KeyCode::Down) if !state.history_nav_mode => state.input.history_down(),
@@ -1023,49 +940,53 @@ fn close_to_settings_hub(state: &mut AppState, loading: bool) {
     }
 }
 
-fn handle_dashboard_key(
+fn open_skills_settings(state: &mut AppState) {
+    state.modal = ModalState::Settings(SettingsHubState {
+        active_tab: SettingsTab::Skills,
+        loading: true,
+        ..Default::default()
+    });
+    state.pending_ipc.push(TuiMessage::RequestSettings);
+}
+
+fn handle_immersive_layout_key(
     state: &mut AppState,
     code: KeyCode,
     modifiers: KeyModifiers,
     typing: bool,
 ) -> bool {
-    // Esc cancela confirmaciones pendientes aunque haya texto escrito: abandonar una
-    // acción destructiva nunca debe requerir vaciar el input primero.
+    let alt = modifiers.contains(KeyModifiers::ALT);
+    if !modifiers.is_empty() && !alt {
+        return false;
+    }
+    // Igual que en Dashboard: Esc cancela confirmaciones aunque se esté escribiendo.
     if code == KeyCode::Esc && has_pending_confirm(state) {
         clear_pending_confirm(state);
-        state.selection = None;
-        return true;
-    }
-    if typing
-        && modifiers.contains(KeyModifiers::ALT)
-        && state.dashboard.office.selected.is_some()
-        && matches!(code, KeyCode::Char('e' | 'E') | KeyCode::End)
-    {
         return true;
     }
     if typing {
         return false;
     }
-    let alt = modifiers.contains(KeyModifiers::ALT);
     match code {
-        KeyCode::Char('e') | KeyCode::Char('E')
-            if alt && state.dashboard.office.selected.is_some() =>
-        {
-            state.dashboard.office.expanded = !state.dashboard.office.expanded;
-            true
-        }
-        KeyCode::End if alt && state.dashboard.office.selected.is_some() => {
-            state.dashboard.office.paused = false;
-            true
-        }
-        KeyCode::Up | KeyCode::Down if alt => {
-            crate::widgets::office::select_next(state, if code == KeyCode::Up { -1 } else { 1 });
-            true
-        }
-        KeyCode::Esc => {
-            clear_pending_confirm(state);
-            state.dashboard.office.selected = None;
-            state.selection = None;
+        // `f` alterna el filtro por agente del stream de MESA. Con cinco
+        // agentes hablando a la vez, ver el de uno es la diferencia entre
+        // entender el enjambre y leer ruido.
+        KeyCode::Char('f') => {
+            let candidato = state.focused_worker.clone().or_else(|| {
+                state
+                    .thought
+                    .visibles()
+                    .last()
+                    .map(|e| e.agent().to_string())
+            });
+            if let Some(agent) = candidato {
+                state.thought.alternar_filtro(&agent);
+                let msg = match &state.thought.filtro {
+                    Some(a) => format!("stream filtrado por {a} · f para todos"),
+                    None => "stream de todos los agentes".to_string(),
+                };
+                state.status_msg = msg;
+            }
             true
         }
         KeyCode::Left => {
@@ -1076,52 +997,31 @@ fn handle_dashboard_key(
             move_checkpoint_selection(state, 1);
             true
         }
-        KeyCode::Enter => {
-            // Una ficha abierta tiene prioridad: `Enter` la cierra en vez de
-            // disparar el rollback de un checkpoint que el usuario no está
-            // mirando.
-            if state.ficha_agent.is_some() {
-                state.ficha_agent = None;
-                return true;
-            }
-            if state.dashboard.halt_confirm {
-                state.dashboard.halt_confirm = false;
-                state.pending_ipc.push(TuiMessage::Submit {
-                    input: "/halt".to_string(),
-                });
-                return true;
-            }
-            // Una tarea interrumpida es la acción más urgente del panel, y solo
-            // se alcanza aquí con el input vacío: escribiendo, Enter sigue
-            // enviando el mensaje.
-            if state.dashboard.resume.is_some() && !state.dashboard.halt.active {
-                confirm_or_send_task_resume(state);
-                return true;
-            }
-            if !has_pending_confirm(state)
-                && let Some(worker) = state.dashboard.office.selected.clone()
-            {
-                state.focused_worker = Some(crate::widgets::office::code_worker(state, &worker));
-                state.active_tab = TabId::Code;
-                state.tab_locked = true;
-                state.history_nav_mode = false;
-                state.history_hscroll = 0;
-                state.show_welcome = false;
-                return true;
-            }
-            if state.session.mode == ReplMode::Plan
-                && state.checkpoints.selected.is_none()
-                && !state.dashboard.halt.active
-            {
-                state.pending_ipc.push(TuiMessage::Submit {
-                    input: "/approve auto".to_string(),
-                });
-                return true;
-            }
+        KeyCode::Enter if state.dashboard.halt_confirm => {
+            state.dashboard.halt_confirm = false;
+            state.pending_ipc.push(TuiMessage::Submit {
+                input: "/halt".to_string(),
+            });
+            true
+        }
+        // Una tarea interrumpida es la acción más urgente, y solo se alcanza con el input vacío:
+        // escribiendo, Enter sigue enviando el mensaje.
+        KeyCode::Enter if state.dashboard.resume.is_some() && !state.dashboard.halt.active => {
+            confirm_or_send_task_resume(state);
+            true
+        }
+        KeyCode::Enter if state.checkpoints.selected.is_some() => {
             confirm_or_send_dashboard_rollback(state);
             true
         }
-        // Alt+a/r/m y Alt+h: las letras desnudas son el primer carácter de un mensaje.
+        KeyCode::Enter
+            if state.active_tab == TabId::Plan && state.session.mode == ReplMode::Plan =>
+        {
+            state.pending_ipc.push(TuiMessage::Submit {
+                input: "/approve auto".to_string(),
+            });
+            true
+        }
         KeyCode::Char('a') | KeyCode::Char('A')
             if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
         {
@@ -1150,131 +1050,8 @@ fn handle_dashboard_key(
             request_halt(state);
             true
         }
-        KeyCode::BackTab if modifiers.is_empty() => false,
         _ => false,
     }
-}
-
-fn open_skills_settings(state: &mut AppState) {
-    state.ficha_agent = None;
-    state.modal = ModalState::Settings(SettingsHubState {
-        active_tab: SettingsTab::Skills,
-        loading: true,
-        ..Default::default()
-    });
-    state.pending_ipc.push(TuiMessage::RequestSettings);
-}
-
-fn handle_immersive_layout_key(
-    state: &mut AppState,
-    code: KeyCode,
-    modifiers: KeyModifiers,
-    typing: bool,
-) -> bool {
-    let alt = modifiers.contains(KeyModifiers::ALT);
-    if !modifiers.is_empty() && !alt {
-        return false;
-    }
-    // Igual que en Dashboard: Esc cancela confirmaciones aunque se esté escribiendo.
-    if code == KeyCode::Esc && has_pending_confirm(state) {
-        clear_pending_confirm(state);
-        return true;
-    }
-    if typing {
-        return false;
-    }
-    match code {
-        // ── Ficha del especialista ───────────────────────────────────────────
-        // `Esc` la cierra. Va antes que la navegación de checkpoints porque
-        // una ficha abierta convierte las flechas en "otro agente".
-        KeyCode::Esc if state.ficha_agent.is_some() => {
-            state.ficha_agent = None;
-            true
-        }
-        KeyCode::Left | KeyCode::Right if state.ficha_agent.is_some() => {
-            move_ficha_selection(state, if code == KeyCode::Right { 1 } else { -1 });
-            true
-        }
-        // `f` alterna el filtro por agente del stream de MESA. Con cinco
-        // agentes hablando a la vez, ver el de uno es la diferencia entre
-        // entender el enjambre y leer ruido.
-        KeyCode::Char('f') if !state.ficha_agent.is_some() => {
-            let candidato = state.focused_worker.clone().or_else(|| {
-                state
-                    .thought
-                    .visibles()
-                    .last()
-                    .map(|e| e.agent().to_string())
-            });
-            if let Some(agent) = candidato {
-                state.thought.alternar_filtro(&agent);
-                let msg = match &state.thought.filtro {
-                    Some(a) => format!("stream filtrado por {a} · f para todos"),
-                    None => "stream de todos los agentes".to_string(),
-                };
-                state.status_msg = msg;
-            }
-            true
-        }
-        KeyCode::Char('s') if state.ficha_agent.is_some() => {
-            open_skills_settings(state);
-            true
-        }
-        KeyCode::Left => {
-            move_checkpoint_selection(state, -1);
-            true
-        }
-        KeyCode::Right => {
-            move_checkpoint_selection(state, 1);
-            true
-        }
-        KeyCode::Enter if state.dashboard.halt_confirm => {
-            state.dashboard.halt_confirm = false;
-            state.pending_ipc.push(TuiMessage::Submit {
-                input: "/halt".to_string(),
-            });
-            true
-        }
-        KeyCode::Enter if state.checkpoints.selected.is_some() => {
-            confirm_or_send_dashboard_rollback(state);
-            true
-        }
-        KeyCode::Enter
-            if state.active_tab == TabId::Plan && state.session.mode == ReplMode::Plan =>
-        {
-            state.pending_ipc.push(TuiMessage::Submit {
-                input: "/approve auto".to_string(),
-            });
-            true
-        }
-        KeyCode::Char('h') | KeyCode::Char('H') if alt && state.session.mode == ReplMode::Auto => {
-            request_halt(state);
-            true
-        }
-        _ => false,
-    }
-}
-
-/// Cambia el especialista abierto en la ficha, en el orden del roster.
-///
-/// Recorre solo los que son operables: abrir la ficha de un agente bloqueado por
-/// un MCP apagado tiene sentido (dice por qué), pero saltarse el resto de la
-/// lista al navegar sería confuso.
-fn move_ficha_selection(state: &mut AppState, delta: isize) {
-    let roster = state.roster.agents();
-    if roster.is_empty() {
-        state.ficha_agent = None;
-        return;
-    }
-    let current = state
-        .ficha_agent
-        .as_deref()
-        .and_then(|id| roster.iter().position(|a| a.id.as_str() == id));
-    let next = match current {
-        Some(i) => (i as isize + delta).rem_euclid(roster.len() as isize),
-        None => 0,
-    } as usize;
-    state.ficha_agent = Some(roster[next].id.clone());
 }
 
 /// El usuario está componiendo texto (hay contenido en el input) o navegando el
@@ -1428,12 +1205,6 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
         MouseEventKind::ScrollDown if state.active_tab == TabId::Review => {
             state.adrs.scroll = state.adrs.scroll.saturating_add(3);
         }
-        MouseEventKind::ScrollUp if state.active_tab == TabId::Swarm => {
-            crate::widgets::office::scroll(state, -3);
-        }
-        MouseEventKind::ScrollDown if state.active_tab == TabId::Swarm => {
-            crate::widgets::office::scroll(state, 3);
-        }
         MouseEventKind::ScrollUp => {
             state.history_nav_mode = true;
             move_history_selection(state, -1);
@@ -1452,32 +1223,10 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
                 state.selection = None;
                 return;
             }
-            if state.active_tab == TabId::Swarm
-                && let Some(area) = screen_rect_from_size(current_terminal_size())
-            {
-                let area = crate::renderer::layout_for_state(area, state).content;
-                if let Some(checkpoint_idx) =
-                    dashboard_layout::checkpoint_at(state, area, mouse.column, mouse.row)
-                {
-                    state.checkpoints.selected = Some(checkpoint_idx);
-                    state.dashboard.rollback_confirm_checkpoint = None;
-                    state.selection = None;
-                    return;
-                }
-                if let Some(worker) =
-                    dashboard_layout::worker_at(state, area, mouse.column, mouse.row)
-                {
-                    crate::widgets::office::select(state, worker);
-                    state.selection = None;
-                    return;
-                }
-            }
             // Click en la fila del tabbar. El tabbar va justo debajo del header,
             // cuya altura es configurable (1-5), así que su fila se deriva del
             // layout y no de una constante.
-            if state.active_tab != TabId::Swarm
-                && let Some(tab) =
-                    tabbar_click(state, current_terminal_size(), mouse.column, mouse.row)
+            if let Some(tab) = tabbar_click(state, current_terminal_size(), mouse.column, mouse.row)
             {
                 state.active_tab = tab;
                 if tab != TabId::Mesa {
@@ -1558,24 +1307,6 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
 
 fn handle_hit_action(state: &mut AppState, action: HitAction) -> bool {
     match action {
-        HitAction::Custom(ref id) if id == "colony:expand" => {
-            state.dashboard.office.expanded = !state.dashboard.office.expanded;
-            true
-        }
-        HitAction::Custom(ref id) if id == "colony:live" => {
-            state.dashboard.office.paused = false;
-            true
-        }
-        HitAction::Custom(ref id) if id.starts_with("office:select:") => {
-            let name = id.trim_start_matches("office:select:");
-            if crate::widgets::office::agents(state)
-                .iter()
-                .any(|a| a.worker.name == name)
-            {
-                crate::widgets::office::select(state, name.to_string());
-            }
-            true
-        }
         HitAction::ActivateTab(name) => {
             let Some(tab) = TabId::from_name(&name) else {
                 return false;
@@ -2238,22 +1969,15 @@ Vistas (tabs)
 /auto                  Reactivar navegación automática de layouts
 /welcome               Volver a la pantalla de bienvenida
 /habilidades           Habilidades en Configuración (F2)
-/ficha <agente>        Ficha del especialista: qué puede y qué le falta
-/lupa                 Expandir/contraer detalle de la lupa (Alt+e)
-/directo              Volver al directo de la lupa (Alt+End)
-Alt+↑/↓               Enjambre: seleccionar instancia
-PgUp/PgDn             Desplazar escena o cronología de la lupa
 
 Atajos
 ══════
-i                      Ficha del especialista (global)
 f                      Filtrar el stream por agente
-s                      Habilidades del especialista abierto (en la ficha)
 
 Atajos de teclado
 ═════════════════
 
-1-5          Cambiar de tab directamente
+1-4          Cambiar de tab directamente
 Tab          Entrar/salir de modo navegación
 Shift+←/→   Scroll horizontal en la entrada seleccionada
 Ctrl+L       Cargar entrada seleccionada al input
@@ -2267,49 +1991,6 @@ Esc          Cancelar / volver al input
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn office_selection_opens_code_and_preserves_confirmation_and_input_priority() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Swarm;
-        state
-            .workers
-            .workers
-            .push(crate::state::Worker::new("backend"));
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::ALT));
-        assert_eq!(state.dashboard.office.selected.as_deref(), Some("backend"));
-        assert_eq!(state.active_tab, TabId::Swarm);
-        state.input.set("mensaje");
-        assert!(!handle_dashboard_key(
-            &mut state,
-            KeyCode::Enter,
-            KeyModifiers::NONE,
-            true
-        ));
-        assert_eq!(state.active_tab, TabId::Swarm);
-        state.input.clear();
-        state.dashboard.halt_confirm = true;
-        handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        assert_eq!(state.active_tab, TabId::Swarm);
-        assert!(
-            state
-                .pending_ipc
-                .iter()
-                .any(|m| matches!(m, TuiMessage::Submit { input } if input == "/halt"))
-        );
-        handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        assert_eq!(state.active_tab, TabId::Code);
-        assert_eq!(state.focused_worker.as_deref(), Some("backend"));
-        state.active_tab = TabId::Swarm;
-        handle_key_event(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-        assert!(state.dashboard.office.selected.is_none());
-    }
-
     #[test]
     fn a_click_only_changes_tab_on_the_tabbar_row() {
         let state = AppState::default();
@@ -2815,7 +2496,7 @@ mod tests {
     /// Un panel de enjambre con una tarea interrumpida esperando continuar.
     fn state_with_pending_resume() -> AppState {
         let mut state = AppState::default();
-        state.active_tab = TabId::Swarm;
+        state.active_tab = TabId::Mesa;
         state.dashboard.resume = Some(crate::state::ResumeInfo {
             task_id: "task-interrumpida".to_string(),
             checkpoint_id: "cp-1".to_string(),
@@ -2828,7 +2509,8 @@ mod tests {
     fn the_resume_badge_sends_nothing_on_the_first_press() {
         let mut state = state_with_pending_resume();
 
-        let handled = handle_dashboard_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, false);
+        let handled =
+            handle_immersive_layout_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, false);
 
         assert!(handled);
         assert!(state.dashboard.resume_confirm, "the first press arms");
@@ -2844,7 +2526,7 @@ mod tests {
         let mut state = state_with_pending_resume();
         state.dashboard.resume_confirm = true;
 
-        handle_dashboard_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, false);
+        handle_immersive_layout_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, false);
 
         assert!(!state.dashboard.resume_confirm, "the confirm is consumed");
         assert_eq!(state.pending_ipc.len(), 1, "{:?}", state.pending_ipc);
@@ -2865,7 +2547,8 @@ mod tests {
         let mut state = state_with_pending_resume();
 
         // `typing: true` is what keeps Enter a "send" keystroke.
-        let handled = handle_dashboard_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, true);
+        let handled =
+            handle_immersive_layout_key(&mut state, KeyCode::Enter, KeyModifiers::NONE, true);
 
         assert!(!handled, "the key falls through to the input");
         assert!(!state.dashboard.resume_confirm);
@@ -2877,7 +2560,7 @@ mod tests {
         let mut state = state_with_pending_resume();
         state.dashboard.resume_confirm = true;
 
-        handle_dashboard_key(&mut state, KeyCode::Esc, KeyModifiers::NONE, false);
+        handle_immersive_layout_key(&mut state, KeyCode::Esc, KeyModifiers::NONE, false);
 
         assert!(!state.dashboard.resume_confirm);
         assert!(state.pending_ipc.is_empty());
@@ -2957,7 +2640,7 @@ mod tests {
 
     #[test]
     fn slash_session_navigation_renders_and_submits_in_every_layout() {
-        for number in 1..=5 {
+        for number in 1..=4 {
             let tab = TabId::from_num(number).unwrap();
             let mut state = AppState::default();
             state.active_tab = tab;
@@ -3677,27 +3360,6 @@ mod tests {
     }
 
     #[test]
-    fn dashboard_scroll_uses_wheel_without_entering_history_navigation() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Swarm;
-        state.history_nav_mode = true;
-        state.history.selected = Some(1);
-
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 0,
-                row: 0,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
-
-        assert_eq!(state.dashboard_scroll, 3);
-        assert_eq!(state.history.selected, Some(1));
-    }
-
-    #[test]
     fn y_in_an_info_window_copies_its_value_and_says_so() {
         let mut state = mk_state_with_entries(1);
         state.modal = ModalState::Info(InfoModalState {
@@ -3820,7 +3482,7 @@ mod tests {
     #[test]
     fn typing_in_dashboard_auto_mode_does_not_halt_the_swarm() {
         let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Swarm;
+        state.active_tab = TabId::Mesa;
         state.session.mode = ReplMode::Auto;
 
         type_str(&mut state, "hola");
@@ -3848,7 +3510,7 @@ mod tests {
     #[test]
     fn typing_in_dashboard_approval_mode_does_not_open_review_modal() {
         let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Swarm;
+        state.active_tab = TabId::Mesa;
         state.session.mode = ReplMode::Approval;
 
         type_str(&mut state, "arregla");
@@ -3860,7 +3522,7 @@ mod tests {
     #[test]
     fn halt_requires_a_second_confirmation() {
         let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Swarm;
+        state.active_tab = TabId::Mesa;
         state.session.mode = ReplMode::Auto;
 
         let _ = handle_key_event(
@@ -3887,7 +3549,7 @@ mod tests {
     #[test]
     fn esc_cancels_halt_confirmation_even_while_typing() {
         let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Swarm;
+        state.active_tab = TabId::Mesa;
         state.session.mode = ReplMode::Auto;
 
         let _ = handle_key_event(
@@ -3905,7 +3567,7 @@ mod tests {
 
     #[test]
     fn arrows_move_the_cursor_when_there_is_text_to_edit() {
-        for tab in [TabId::Plan, TabId::Code, TabId::Review, TabId::Swarm] {
+        for tab in [TabId::Plan, TabId::Code, TabId::Review, TabId::Mesa] {
             let mut state = mk_state_with_entries(1);
             state.active_tab = tab;
             type_str(&mut state, "abc");

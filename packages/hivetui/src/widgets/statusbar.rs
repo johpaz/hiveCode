@@ -85,7 +85,7 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         )
     } else {
         (
-            "1-5 vistas  Tab nav  Shift+Tab modo  ←/→ checkpoint  Ctrl+C salir".to_string(),
+            "1-4 vistas  Tab nav  Shift+Tab modo  ←/→ checkpoint  Ctrl+C salir".to_string(),
             Style::new().fg(DIM),
         )
     };

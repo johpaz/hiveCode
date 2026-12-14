@@ -5,10 +5,9 @@ use crate::{
     term::{AMBER, AMBER_BRIGHT, BG_MAIN, Canvas, DIM, Rect, Style},
     ui::{Axis, Constraint, HitAction, MouseRegion, SplitPane, split_panes, truncate_cells},
     widgets::{
-        activity_toast, checkpoint_bar, code_layout, command_popup, config_modal,
-        conflict_bar, focus_layout, header, info_modal, input, logs_panel,
-        plan_approval_modal, plan_layout, review_layout, settings_hub, statusbar, tabbar,
-        tool_approval_modal, welcome,
+        activity_toast, checkpoint_bar, code_layout, command_popup, config_modal, conflict_bar,
+        focus_layout, header, info_modal, input, logs_panel, plan_approval_modal, plan_layout,
+        review_layout, settings_hub, statusbar, tabbar, tool_approval_modal, welcome,
     },
 };
 
@@ -135,7 +134,6 @@ pub fn render(canvas: &mut Canvas, state: &mut AppState) -> (u16, u16) {
         let areas = layout_for_state(area, state);
         logs_panel::render(canvas, areas.content, state);
     }
-
 
     cursor_position(state, input_area)
 }

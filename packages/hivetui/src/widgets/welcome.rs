@@ -450,7 +450,7 @@ fn draw_footer_prompt(canvas: &mut Canvas, area: Rect, state: &AppState) {
         Style::new().fg(status_color(state)).bg(BG_PANEL).bold(),
     );
 
-    let prompt = "Enter iniciar · /welcome volver · 1-5 cambiar pestaña · Esc cerrar";
+    let prompt = "Enter iniciar · /welcome volver · 1-4 cambiar pestaña · Esc cerrar";
     let prompt = truncate_cells(prompt, area.w.saturating_sub(28) as usize);
     let prompt_x = area.right().saturating_sub(cell_width(&prompt) as u16 + 2);
     if prompt_x > area.x + 2 + cell_width(&left) as u16 + 2 {

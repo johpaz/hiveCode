@@ -9,23 +9,22 @@
 | `src/main.rs`, `app.rs` | Arranque, bucle principal, modo headless. |
 | `src/controller.rs` | Entrada de teclado y ratón; convierte teclas en cambios de estado y mensajes IPC. |
 | `src/ipc/mod.rs` | Cliente IPC y tipos serde de los mensajes. |
-| `src/state/` | Estado de la aplicación: `session`, `history`, `input`, `modal`, `plan`, `review`, `diff`, `workers`, `swarm`, `colony`, `roster`, `thought`, `logs`, `checkpoint`, `conflicts`, `harness`… |
-| `src/widgets/` | Pantallas y componentes: `focus_layout` (Mesa), `plan_layout`, `code_layout`, `review_layout`, `office` (Colmena viva y lupa de Enjambre), `header`, `statusbar`, `tabbar`, `input`, `command_popup`, `settings_hub`, `config_modal`, `info_modal`, `plan_approval_modal`, `agent_card`, `activity_toast`. |
+| `src/state/` | Estado de la aplicación: `session`, `history`, `input`, `modal`, `plan`, `review`, `diff`, `workers`, `thought`, `logs`, `checkpoint`, `conflicts`, `harness`… |
+| `src/widgets/` | Pantallas y componentes: `focus_layout` (Mesa), `plan_layout`, `code_layout`, `review_layout`, `header`, `statusbar`, `tabbar`, `input`, `command_popup`, `settings_hub`, `config_modal`, `info_modal`, `plan_approval_modal`, `agent_card`, `activity_toast`. |
 | `src/term/`, `src/ui/` | Canvas de celdas, estilos, tema, Markdown, tablas, listas virtuales, hit-testing. |
 
 ## Vistas
 
-La tecla `1`–`5` (con el input vacío) fija la vista y desactiva el enrutado automático hasta la siguiente tarea.
+La tecla `1`–`4` (con el input vacío) fija la vista y desactiva el enrutado automático hasta la siguiente tarea.
 
 | # | Vista | Contenido |
 |---|-------|-----------|
-| 1 | **ENJAMBRE** | Colmena viva: una celda por instancia, herramientas simultáneas, estados y relaciones reales de delegación, entrega y dependencia. `Alt+↑/↓` selecciona, `Enter` abre CÓDIGO. |
+| 1 | **CHAT** | Conversación con BEE y, a la derecha, su razonamiento en vivo. Es la vista al abrir. |
 | 2 | **PLAN** | Spec, plan y fases. En modo `plan`, `Enter` aprueba (`/approve auto`). |
-| 3 | **MESA** | Conversación con BEE y, a la derecha, su razonamiento en vivo. Con trabajo en curso, un cargador con agentes y herramientas activas. |
-| 4 | **CÓDIGO** | Diff activo o mapa de archivos y panel lateral de workers. |
-| 5 | **REVISIÓN** | Hallazgos del Quality Gate, mapa de riesgo y veredicto. |
+| 3 | **CÓDIGO** | Diff activo o mapa de archivos. |
+| 4 | **REVISIÓN** | Hallazgos, mapa de riesgo y veredicto. |
 
-La vista se enruta sola según el estado de la tarea (`state.tab_locked` lo impide tras elegir a mano). Otras superficies: ficha del agente (`i` o `/ficha <agente>`), registro (`/logs`), configuración (`F2`).
+La vista se enruta sola según el estado de la tarea (`state.tab_locked` lo impide tras elegir a mano). Otras superficies: registro (`/logs`), configuración (`F2`).
 
 ## Teclas
 
@@ -45,27 +44,14 @@ La vista se enruta sola según el estado de la tarea (`state.tab_locked` lo impi
 | `Y` en una ventana informativa | Copia su valor (por ejemplo `/start CÓDIGO` al vincular Telegram) o, si no tiene uno, todo el texto. |
 | `Ctrl+↑/↓` | Mueve la selección en el historial. |
 | `Ctrl+←/→` | Salta por palabras. |
-| `↑/↓` | Historial del input; con el input vacío, navega listas en las vistas Código, Revisión, Plan y Enjambre. |
-| `PgUp/PgDn` | Desplaza Mesa, Plan, Enjambre o el historial. |
+| `↑/↓` | Historial del input; con el input vacío, navega listas en las vistas Código, Revisión y Plan. |
+| `PgUp/PgDn` | Desplaza el chat, el plan o el historial. |
 | `Alt+A / Alt+R / Alt+M` | En modo `approval`: aprobar, rechazar o modificar (pide confirmación). |
 | `Alt+H` | En modo `auto`: detener la tarea (pide confirmación). |
 | `[` / `]` | En Revisión: hallazgo anterior / siguiente. |
-| `Alt+↑/↓` | Enjambre: selecciona instancia y abre su lupa; clic sobre una celda hace lo mismo. |
-| `Alt+E`, `/lupa` | Expande/contrae herramientas y razonamiento de la lupa. |
-| `Alt+End`, `/directo` | Vuelve al seguimiento de eventos nuevos. Rueda y `PgUp/PgDn` desplazan la lupa y pausan el seguimiento. |
-| `←/→` | Enjambre: selecciona checkpoint. |
+| `←/→` | Selecciona checkpoint. |
 
 Una `Ctrl+<letra>` sin atajo se ignora (no escribe la letra), salvo que también lleve `Alt`. Las mayúsculas se escriben con normalidad: `Shift+S` no abre Configuración.
-
-## Colmena viva y lupa
-
-BEE ocupa un alvéolo central destacado, rodeado por hasta seis alvéolos hexagonales. Cada agente conserva su personaje de fauna; los personajes sólo se animan cuando hay actividad real. Cada instancia conserva su identidad completa (`builder`, `builder#2`, `builder#3`); no se agrupa por perfil. Las posiciones permanecen estables mientras cambia la actividad. Las herramientas muestran duración transcurrida y un contador de llamadas simultáneas.
-
-Las conexiones salen de eventos estructurados de delegación/entrega, del padre conocido y de dependencias verificables del plan. Una referencia de tarea sin correspondencia con un agente se muestra como espera textual. El pulso de una conexión dura 1,8 segundos después del evento; no simula mensajes entre agentes.
-
-La lupa separa herramientas, resultados, narración, razonamiento disponible y colaboración. El razonamiento empieza colapsado y sólo se muestra si el proveedor lo emite. Los workers aislados también publican su salida disponible, sin cambiar el modo de transporte de su proveedor. El replay sólo alimenta el historial. La escena filtra eventos por tarea, ignora eventos tardíos de otra tarea y se limpia al cambiar de sesión.
-
-Con un área de escena de al menos 120×18, la lupa aparece a la derecha; en áreas menores ocupa la escena. Por debajo de 80 columnas o 15 filas de escena, los alvéolos pasan a lista compacta. El pipeline ocupa dos filas y el registro inferior vacío se sustituye por una leyenda de estados, manteniendo la geometría estable cuando llega narración. `Esc` cierra la lupa y `Enter` conserva el acceso a Código. Esta versión permite observar y explorar; los controles de aprobación, HALT y reanudación siguen disponibles.
 
 ## Configuración (`F2`)
 
@@ -86,7 +72,7 @@ En **Providers**, cada fila muestra el estado de la clave: `✓` guardada, `?` f
 | `plan_approval_modal` | Tras un plan en `plan`/`approval`: ejecutar automáticamente, fase por fase, agregar contexto, cancelar. Ver [modes.md](./modes.md#aprobación-del-plan-modal). |
 | `ReviewConfirm` | Confirmación de `Alt+A/R/M`. |
 | `tool_approval_modal` | **AUTORIZAR HERRAMIENTA** (una herramienta de `approval` pide permiso) y las puertas del harness **APROBAR ESPECIFICACIÓN Y PLAN** / **APROBAR RESULTADO** (`kind: "gate"`). `↩`/`y` aprueba, `Esc`/`n` rechaza o cancela, `↑↓`/`PgUp`/`PgDn` desplazan. Se ajusta al contenido; las puertas pueden ocupar casi toda la pantalla. |
-| `resume_badge` | `▶ RESUME` en el enjambre: `Enter` arma, `Enter` otra vez reanuda una tarea interrumpida. |
+| `resume_badge` | `▶ RESUME`: `Enter` arma, `Enter` otra vez reanuda una tarea interrumpida. |
 
 ## Transporte: por qué un socket Unix (medido)
 

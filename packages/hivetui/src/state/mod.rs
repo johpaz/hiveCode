@@ -95,8 +95,6 @@ pub struct AppState {
     pub loadout: std::collections::HashMap<String, Loadout>,
     /// Catálogo de habilidades, para `/habilidades` y la ficha.
     pub library: SkillLibrary,
-    /// Especialista abierto en la ficha, y su posición en la lista de secciones.
-    pub ficha_agent: Option<String>,
     pub github_connected: bool,
     pub github_repo: Option<String>,
     pub telegram_active: bool,
@@ -108,7 +106,6 @@ pub struct AppState {
     pub history_hscroll: usize,
     pub history_hscroll_per_entry: std::collections::HashMap<usize, usize>,
     /// Scroll vertical de la vista Dashboard.
-    pub dashboard_scroll: usize,
     /// Worker enfocado desde Dashboard/Code.
     pub focused_worker: Option<String>,
     /// Mensaje de la barra de estado inferior (viene de Status.msg de Bun).
@@ -609,8 +606,6 @@ impl AppState {
         {
             self.workers = Default::default();
             self.swarm = Default::default();
-            self.dashboard.office = Default::default();
-            self.dashboard_scroll = 0;
         }
         self.colony.observe(&msg);
 
@@ -827,7 +822,6 @@ impl AppState {
                 self.thought = Default::default();
                 self.swarm = Default::default();
                 self.workers = Default::default();
-                self.dashboard.office = Default::default();
                 self.diff = Default::default();
                 self.plan = Default::default();
                 self.dashboard.resume = None;
@@ -1117,11 +1111,7 @@ impl AppState {
                     event_type: "FORENSIC".to_string(),
                     content: short_event_text(&analysis),
                 });
-                self.recommend_layout(
-                    TabId::Mesa,
-                    LayoutStage::Failed,
-                    "análisis forense -> Chat",
-                );
+                self.recommend_layout(TabId::Mesa, LayoutStage::Failed, "análisis forense -> Chat");
             }
             BunMessage::SecurityStatusUpdate { status, findings } => {
                 self.dashboard.security.status = status;
@@ -1143,11 +1133,7 @@ impl AppState {
                         event_type: "HALT".to_string(),
                         content: reason.unwrap_or_else(|| "HALT emitido".to_string()),
                     });
-                    self.recommend_layout(
-                        TabId::Mesa,
-                        LayoutStage::Failed,
-                        "HALT activo -> Chat",
-                    );
+                    self.recommend_layout(TabId::Mesa, LayoutStage::Failed, "HALT activo -> Chat");
                 }
             }
             BunMessage::CoordinatorContext {

@@ -416,21 +416,15 @@ fn renderer_keeps_reference_chrome_on_every_screen() {
     let mut state = base_state();
     state.harness.approval_pending = true;
 
-    for tab in [
-        TabId::Swarm,
-        TabId::Plan,
-        TabId::Mesa,
-        TabId::Code,
-        TabId::Review,
-    ] {
+    for tab in [TabId::Mesa, TabId::Plan, TabId::Code, TabId::Review] {
         state.active_tab = tab;
         let mut canvas = make_canvas(120, 30);
         renderer::render(&mut canvas, &mut state);
 
         let frame = canvas.to_text_rows().join("\n");
-        // Las cinco pestañas visibles en todas las vistas: el tabbar es chrome
+        // Las cuatro pestañas visibles en todas las vistas: el tabbar es chrome
         // compartido y no puede desaparecer en una de ellas.
-        for label in ["CHAT", "PLAN", "CÓDIGO", "REVISIÓN", "AGENTES"] {
+        for label in ["CHAT", "PLAN", "CÓDIGO", "REVISIÓN"] {
             assert!(frame.contains(label), "falta {label} en {tab:?}");
         }
         assert!(!frame.contains("TALLER"));
@@ -986,49 +980,6 @@ fn state_with_workers(running: usize, waiting: usize) -> AppState {
 }
 
 #[test]
-fn office_keeps_readable_seats_and_paginates_idle_agents() {
-    let mut state = state_with_workers(4, 8);
-    state.active_tab = TabId::Swarm;
-
-    let mut canvas = make_canvas(120, 30);
-    renderer::render(&mut canvas, &mut state);
-    let frame = canvas.to_text_rows().join("\n");
-
-    assert!(
-        frame.contains("COLMENA VIVA")
-            && frame.contains("instancias")
-            && frame.contains("PgUp/PgDn"),
-        "falta la oficina con navegación de puestos:\n{frame}"
-    );
-
-    assert!(frame.contains("@BACKEND"), "debe dibujar celdas de agentes");
-    state.dashboard.office.selected = Some("backend".into());
-    renderer::render(&mut canvas, &mut state);
-    assert!(
-        canvas.to_text_rows().join("\n").contains("iter"),
-        "el inspector debe conservar las métricas"
-    );
-}
-
-#[test]
-fn office_scroll_reaches_workers_that_did_not_fit() {
-    // Muchos activos a la vez: los que no caben deben nombrarse, no desaparecer.
-    let mut state = state_with_workers(12, 0);
-    state.active_tab = TabId::Swarm;
-
-    let mut canvas = make_canvas(120, 30);
-    renderer::render(&mut canvas, &mut state);
-    let frame = canvas.to_text_rows().join("\n");
-
-    assert!(frame.contains("instancias"), "{frame}");
-    state.dashboard_scroll = 100;
-    renderer::render(&mut canvas, &mut state);
-    let last_page = canvas.to_text_rows().join("\n");
-    assert!(last_page.contains("instancias"));
-    assert_ne!(frame, last_page, "scroll debe mostrar otros puestos");
-}
-
-#[test]
 fn terminal_below_the_minimum_gets_an_explicit_message() {
     let mut state = base_state();
     state.active_tab = TabId::Code;
@@ -1043,41 +994,6 @@ fn terminal_below_the_minimum_gets_an_explicit_message() {
         "debe decir el tamaño actual:\n{frame}"
     );
     assert!(frame.contains("100x24"), "debe decir el mínimo:\n{frame}");
-}
-
-#[test]
-fn office_renders_small_terminals_and_click_selects_without_leaving() {
-    for (width, height) in [(160, 40), (100, 24), (80, 24), (40, 12)] {
-        let mut state = state_with_workers(2, 0);
-        state.active_tab = TabId::Swarm;
-        let mut canvas = make_canvas(width, height);
-        renderer::render(&mut canvas, &mut state);
-        let frame = canvas.to_text_rows().join("\n");
-        assert!(!frame.contains("demasiado pequeña"), "{frame}");
-        let region = state
-            .hit_map
-            .regions()
-            .iter()
-            .find(|r| r.id.starts_with("office:select:"))
-            .expect("puesto seleccionable")
-            .clone();
-        hivetui::controller::handle_mouse_event(
-            &mut state,
-            crossterm::event::MouseEvent {
-                kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
-                column: region.rect.x,
-                row: region.rect.y,
-                modifiers: crossterm::event::KeyModifiers::NONE,
-            },
-        );
-        assert_eq!(state.active_tab, TabId::Swarm);
-        assert!(state.dashboard.office.selected.is_some());
-        renderer::render(&mut canvas, &mut state);
-        assert!(
-            canvas.to_text_rows().join("\n").contains("Tarea:"),
-            "inspector debe aparecer"
-        );
-    }
 }
 
 #[test]
@@ -1186,86 +1102,6 @@ fn model_picker_displays_provider_name_and_submits_api_id() {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
     );
     assert!(state.pending_ipc.iter().any(|message| matches!(message, TuiMessage::Submit {input} if input == "/modelo set deepseek deepseek-flash")));
-}
-
-#[test]
-fn factory_office_shows_six_profiles_without_duplicate_or_generic_seats() {
-    let mut state = AppState::default();
-    let profiles = [
-        ("bee", "Abeja Reina"),
-        ("planner", "Cóndor"),
-        ("scout", "Halcón"),
-        ("builder", "Cangrejo"),
-        ("verifier", "Puma"),
-        ("spider", "Araña"),
-    ];
-    state.apply_message(BunMessage::Init {
-        session_id: "office-factory".into(),
-        workers: profiles.iter().map(|(id, _)| id.to_string()).collect(),
-        mode: Some("plan".into()),
-        provider: None,
-        model: None,
-        project_name: None,
-        project_path: None,
-        version: None,
-        task_count: None,
-        token_count: None,
-    });
-    state.apply_message(BunMessage::RosterSnapshot {
-        agentes: profiles
-            .iter()
-            .map(|(id, alias)| hivetui::ipc::IpcRosterAgent {
-                id: id.to_string(),
-                rol: id.to_string(),
-                alias: alias.to_string(),
-                funcion: "Perfil de fábrica".into(),
-                nivel: 1,
-                tools: vec![],
-                mcp: vec![],
-            })
-            .collect(),
-        mcp_servers: vec![],
-    });
-    state.apply_message(BunMessage::ActivityUpdate {
-        task_id: None,
-        coordinator: "".into(),
-        phase: "".into(),
-        status: "idle".into(),
-        display_name: None,
-        activity: None,
-        token_count: None,
-        level: None,
-        current_action: None,
-        current_file: None,
-        iteration_current: None,
-        iteration_total: None,
-        transversal: None,
-    });
-    assert_eq!(
-        state.workers.workers.len(),
-        6,
-        "idle clears activity without creating an empty agent"
-    );
-    state.active_tab = hivetui::state::TabId::Swarm;
-    let mut canvas = make_canvas(150, 35);
-    renderer::render(&mut canvas, &mut state);
-    let frame = canvas.to_text_rows().join("\n");
-    for name in [
-        "@BEE",
-        "@PLANNER",
-        "@SCOUT",
-        "@BUILDER",
-        "@VERIFIER",
-        "@SPIDER",
-    ] {
-        assert!(frame.contains(name), "missing {name}: {frame}");
-    }
-    assert!(
-        frame.contains("6/6 instancias"),
-        "all six seats must fit: {frame}"
-    );
-    assert!(!frame.contains("@AGENT"));
-    assert!(!frame.contains("@0"));
 }
 
 /// Con la pantalla de bienvenida visible, F2 abría el hub pero el renderer volvía antes de

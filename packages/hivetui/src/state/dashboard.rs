@@ -71,7 +71,6 @@ pub struct DashboardMetrics {
 
 #[derive(Debug, Clone, Default)]
 pub struct DashboardState {
-    pub office: OfficeState,
     pub levels: Vec<DashboardLevel>,
     pub blackboard_events: Vec<BlackboardEvent>,
     pub security: SecurityState,
@@ -86,16 +85,6 @@ pub struct DashboardState {
     /// Detener el enjambre es tan irreversible como un rollback, así que pasa por
     /// la misma confirmación de dos pasos.
     pub halt_confirm: bool,
-}
-
-/// Selection, viewport and inspector navigation for the live colony.
-#[derive(Debug, Clone, Default)]
-pub struct OfficeState {
-    pub selected: Option<String>,
-    pub inspector_offset: usize,
-    pub expanded: bool,
-    pub paused: bool,
-    pub viewport: (u16, u16),
 }
 
 impl DashboardState {

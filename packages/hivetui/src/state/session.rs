@@ -1,6 +1,6 @@
 /// Tab activo en el layout principal.
 ///
-/// El orden de `ALL` **es** el orden de los atajos 1-5: `from_num` deriva del
+/// El orden de `ALL` **es** el orden de los atajos 1-4: `from_num` deriva del
 /// índice, así que la lista del tabbar y la numeración no pueden desincronizarse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TabId {
@@ -16,12 +16,7 @@ pub enum TabId {
 }
 
 /// La lista canónica de vistas. El tabbar la consume; `from_num` deriva de aquí.
-pub const ALL_TABS: [TabId; 4] = [
-    TabId::Mesa,
-    TabId::Plan,
-    TabId::Code,
-    TabId::Review,
-];
+pub const ALL_TABS: [TabId; 4] = [TabId::Mesa, TabId::Plan, TabId::Code, TabId::Review];
 
 impl TabId {
     pub fn from_num(n: u8) -> Option<Self> {

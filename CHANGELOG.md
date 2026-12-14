@@ -9,7 +9,7 @@ Versión inicial del binario Rust (un solo ejecutable con la TUI incrustada, sob
 ### Un solo agente
 - **BEE trabaja solo**: lee, edita y comprueba con `verify_run`. Se retiraron el enjambre (`--swarm`), los roles fijos `scout/builder/verifier/spider`, `task_delegate*`/`task_revise`, la ruta por regex del harness y la vista ENJAMBRE. Medido (`reservas2`, 29 pruebas): repartir el trabajo fue entre 4 y 6 veces más lento sin mejor resultado (DeepSeek 1,4 → 8,3 min; Qwen4 local 6,8 → 27,1 min; Gemini 17/29). Ver `docs/rust-port.md`.
 - Se probó un explorador de solo lectura en paralelo (`explorar`) y se quitó: más lento en los tres proveedores (Gemini 65 → 136 s, DeepSeek 16 → 51 s, Qwen4 local 50 → más de 681 s) con respuestas equivalentes.
-- La TUI: pestañas CHAT (por defecto), PLAN, CÓDIGO, REVISIÓN y AGENTES.
+- La TUI: pestañas CHAT (por defecto), PLAN, CÓDIGO y REVISIÓN (se quitó la vista de agentes: hay uno solo).
 - Modo `plan`: BEE termina el plan con `[PLAN]` y la TUI pide aprobarlo.
 
 ### Proveedores y modelos
