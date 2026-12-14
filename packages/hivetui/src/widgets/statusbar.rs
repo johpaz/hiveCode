@@ -27,9 +27,7 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
 
     let left_w = 13;
 
-    // Prioridad: confirmación destructiva > sugerencia de layout > razón de
-    // transición > mensaje de Bun > atajos según el contexto de teclado real.
-    let suggestion = state.pending_layout_suggestion();
+    // Prioridad: confirmación destructiva > mensaje de Bun > atajos según el contexto de teclado real.
     let typing = !state.input.value().is_empty();
 
     let notice = state
@@ -50,18 +48,6 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
             "⚠ rollback · Enter confirma · Esc cancela".to_string(),
             Style::new().fg(RED).bold(),
         )
-    } else if let Some(tab) = suggestion {
-        let why = state
-            .routing
-            .transition_reason
-            .as_deref()
-            .unwrap_or("hay actividad nueva");
-        (
-            format!("→ {} [{}] · {}", tab.label(), tab.num(), why),
-            Style::new().fg(AMBER).bold(),
-        )
-    } else if let Some(reason) = state.routing.transition_reason.as_deref() {
-        (reason.to_string(), Style::new().fg(AMBER).bold())
     } else if !state.status_msg.is_empty() {
         let prefix = if state.running { "⟳ " } else { "" };
         (

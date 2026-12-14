@@ -88,59 +88,6 @@ fn capitalize(s: &str) -> String {
     out
 }
 
-/// Aristas del grafo de dependencias/colaboración entre roles.
-/// (origen, destino) — la dirección indica flujo de trabajo (supervisa / colabora con).
-const EDGES: &[(&str, &str)] = &[
-    ("bee", "architecture"),
-    ("bee", "product_manager"),
-    ("product_manager", "architecture"),
-    ("architecture", "backend"),
-    ("architecture", "frontend"),
-    ("architecture", "data_scientist"),
-    ("backend", "test"),
-    ("backend", "security"),
-    ("frontend", "test"),
-    ("frontend", "security"),
-    ("data_scientist", "test"),
-    ("test", "devops"),
-    ("security", "devops"),
-    ("devops", "quality"),
-    ("quality", "bee"),
-    ("quality", "librarian"),
-    ("backend", "forensic"),
-    ("frontend", "forensic"),
-    ("test", "forensic"),
-];
-
-/// Devuelve los destinos conectados desde un agente.
-pub fn edges_from(name: &str) -> Vec<&'static str> {
-    EDGES
-        .iter()
-        .filter(|(src, _)| name.to_lowercase() == *src)
-        .map(|(_, dst)| *dst)
-        .collect()
-}
-
-/// Devuelve los orígenes que conectan hacia un agente.
-pub fn edges_to(name: &str) -> Vec<&'static str> {
-    EDGES
-        .iter()
-        .filter(|(_, dst)| name.to_lowercase() == *dst)
-        .map(|(src, _)| *src)
-        .collect()
-}
-
-/// Todas las aristas del grafo de roles.
-///
-/// **Pendiente de consumidor** (Capa 4): este grafo es hoy una tabla fija de
-/// colaboración entre roles y nada la dibuja. Capa 4 lo reemplaza por la
-/// topología real del plan (`PlanPhase.depends_on`), que es lo que el usuario
-/// necesita ver ("quién espera a quién"). Hasta entonces estas tres funciones son
-/// API pública y por eso Rust no las marca como muertas.
-pub fn all_edges() -> &'static [(&'static str, &'static str)] {
-    EDGES
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,17 +101,6 @@ mod tests {
         assert_eq!(tier_for("verifier"), AgentTier::Gate);
         assert_eq!(tier_for("reviewer"), AgentTier::Gate);
         assert_eq!(tier_for("librarian"), AgentTier::OnDemand);
-    }
-
-    #[test]
-    fn edges_exist_for_known_roles() {
-        let arch_out = edges_from("architecture");
-        assert!(arch_out.contains(&"backend"));
-        assert!(arch_out.contains(&"frontend"));
-
-        let test_in = edges_to("test");
-        assert!(test_in.contains(&"backend"));
-        assert!(test_in.contains(&"frontend"));
     }
 
     #[test]

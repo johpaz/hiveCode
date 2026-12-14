@@ -1,6 +1,5 @@
 pub mod activity_toast;
 pub mod checkpoint_bar;
-pub mod code_layout;
 pub mod command_popup;
 pub mod components;
 pub mod config_modal;
@@ -12,10 +11,7 @@ pub mod info_modal;
 pub mod input;
 pub mod logs_panel;
 pub mod plan_approval_modal;
-pub mod plan_layout;
-pub mod review_layout;
 pub mod settings_hub;
 pub mod statusbar;
-pub mod tabbar;
 pub mod tool_approval_modal;
 pub mod welcome;

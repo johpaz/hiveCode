@@ -12,11 +12,11 @@ use crate::{
     state::{
         AppState, ConfigModalState, HistoryEntry, InfoModalState, ModalAction, ModalField,
         ModalFieldKind, ModalState, ModelRows, ReplMode, ReviewAction, ReviewConfirmState, Role,
-        Selection, SettingsHubState, SettingsTab, TabId,
+        Selection, SettingsHubState, SettingsTab,
     },
     term::Rect,
-    ui::{Axis, Constraint, HitAction, SplitPane, split_panes},
-    widgets::{command_popup, history, tabbar},
+    ui::HitAction,
+    widgets::{command_popup, history},
 };
 
 pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
@@ -527,22 +527,8 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                         }
                         return false;
                     }
-                    "/layout" => {
-                        if let Some(tab) = TabId::from_name(arg) {
-                            state.active_tab = tab;
-                        } else if let Ok(n) = arg.parse::<u8>()
-                            && let Some(tab) = TabId::from_num(n)
-                        {
-                            state.active_tab = tab;
-                        }
-                        // Cambiar de vista a mano rompe el auto-routing: el
-                        // usuario acaba de decir dónde quiere estar.
-                        state.tab_locked = true;
-                        return false;
-                    }
                     "/welcome" => {
                         state.show_welcome = true;
-                        state.active_tab = TabId::Mesa;
                         return false;
                     }
                     _ => {
@@ -570,38 +556,10 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         return false;
     }
 
-    // Mientras welcome visible: 1-4 dismiss + cambiar tab; Esc solo dismiss
+    // Mientras welcome visible: Esc la cierra
     if state.show_welcome && state.history.entries.is_empty() {
-        if let (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='4')) = (key.modifiers, key.code) {
-            state.show_welcome = false;
-            if let Some(tab) = TabId::from_num(n as u8 - b'0') {
-                state.active_tab = tab;
-            }
-            return false;
-        }
         if key.code == KeyCode::Esc {
             state.show_welcome = false;
-            return false;
-        }
-    }
-
-    if state.active_tab == TabId::Review
-        && state.session.mode == ReplMode::Approval
-        && state.input.value().is_empty()
-        && !state.history_nav_mode
-    {
-        // Enter es seguro (no es un carácter de texto). Las letras van tras Alt:
-        // con el input vacío, una 'a' desnuda es el primer carácter de "arregla".
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-        let action = match key.code {
-            KeyCode::Enter => Some(ReviewAction::Approve),
-            KeyCode::Char('a') | KeyCode::Char('A') if alt => Some(ReviewAction::Approve),
-            KeyCode::Char('r') | KeyCode::Char('R') if alt => Some(ReviewAction::Reject),
-            KeyCode::Char('m') | KeyCode::Char('M') if alt => Some(ReviewAction::Modify),
-            _ => None,
-        };
-        if let Some(action) = action {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState { action });
             return false;
         }
     }
@@ -623,15 +581,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                 ..Default::default()
             });
             state.pending_ipc.push(TuiMessage::RequestSettings);
-        }
-        // Teclas 1-4 cambian de tab (solo cuando no se está escribiendo)
-        (KeyModifiers::NONE, KeyCode::Char(n @ '1'..='4'))
-            if state.input.value().is_empty() && !state.history_nav_mode =>
-        {
-            if let Some(tab) = TabId::from_num(n as u8 - b'0') {
-                state.active_tab = tab;
-                state.tab_locked = true; // inhibe auto-routing hasta siguiente tarea
-            }
         }
         (_, KeyCode::Esc) => {
             state.history_nav_mode = false;
@@ -680,33 +629,17 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             state.history_hscroll = state.history_hscroll.saturating_add(2).min(5000);
             persist_hscroll_for_selected(state);
         }
-        (_, KeyCode::PageUp) if state.active_tab == TabId::Mesa => scroll_chat(state, -5),
-        (_, KeyCode::PageDown) if state.active_tab == TabId::Mesa => scroll_chat(state, 5),
+        (_, KeyCode::PageUp) => scroll_chat(state, -5),
+        (_, KeyCode::PageDown) => scroll_chat(state, 5),
         (_, KeyCode::Up)
-            if state.active_tab == TabId::Mesa
-                && state.history_nav_mode
-                && state.input.value().is_empty() =>
+            if state.history_nav_mode && state.input.value().is_empty() =>
         {
             scroll_chat(state, -1)
         }
         (_, KeyCode::Down)
-            if state.active_tab == TabId::Mesa
-                && state.history_nav_mode
-                && state.input.value().is_empty() =>
+            if state.history_nav_mode && state.input.value().is_empty() =>
         {
             scroll_chat(state, 1)
-        }
-        (_, KeyCode::PageUp) if state.active_tab == TabId::Plan => {
-            state.plan.scroll = state.plan.scroll.saturating_sub(5);
-        }
-        (_, KeyCode::PageDown) if state.active_tab == TabId::Plan => {
-            state.plan.scroll = state.plan.scroll.saturating_add(5);
-        }
-        (_, KeyCode::PageUp) => {
-            move_history_selection(state, -5);
-        }
-        (_, KeyCode::PageDown) => {
-            move_history_selection(state, 5);
         }
         (m, KeyCode::Char('l')) if m.contains(KeyModifiers::CONTROL) => {
             if state.history.entries.is_empty() {
@@ -751,26 +684,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
         (_, KeyCode::End) if !state.history_nav_mode => state.input.move_end(),
         (_, KeyCode::Backspace) if !state.history_nav_mode => state.input.backspace(),
         (_, KeyCode::Delete) if !state.history_nav_mode => state.input.delete_forward(),
-        (_, KeyCode::Up) if state.active_tab == TabId::Code && state.input.value().is_empty() => {
-            state.diff.scroll = state.diff.scroll.saturating_sub(1);
-        }
-        (_, KeyCode::Down) if state.active_tab == TabId::Code && state.input.value().is_empty() => {
-            state.diff.scroll += 1;
-        }
-        (_, KeyCode::Up) if state.active_tab == TabId::Review && state.input.value().is_empty() => {
-            state.adrs.scroll = state.adrs.scroll.saturating_sub(1);
-        }
-        (_, KeyCode::Down)
-            if state.active_tab == TabId::Review && state.input.value().is_empty() =>
-        {
-            state.adrs.scroll += 1;
-        }
-        (_, KeyCode::Up) if state.active_tab == TabId::Plan && state.input.value().is_empty() => {
-            state.plan.scroll = state.plan.scroll.saturating_sub(1);
-        }
-        (_, KeyCode::Down) if state.active_tab == TabId::Plan && state.input.value().is_empty() => {
-            state.plan.scroll += 1;
-        }
         (_, KeyCode::Up) if !state.history_nav_mode => state.input.history_up(),
         (_, KeyCode::Down) if !state.history_nav_mode => state.input.history_down(),
         (_, KeyCode::Enter) => {
@@ -790,9 +703,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
             } else {
                 let submitted = state.input.submit();
                 if !submitted.trim().is_empty() {
-                    if submitted.trim().eq_ignore_ascii_case("/auto") {
-                        state.resume_auto_layout();
-                    }
                     state.show_welcome = false; // entrar al chat al enviar el primer mensaje
                     if state.session.mode == ReplMode::Plan {
                         state.plan.current = None;
@@ -810,31 +720,6 @@ pub fn handle_key_event(state: &mut AppState, key: KeyEvent) -> bool {
                     state.history.selected = Some(state.history.entries.len().saturating_sub(1));
                     restore_hscroll_for_selected(state);
                 }
-            }
-        }
-        // Navegar entre archivos con diff en Code tab ([ y ])
-        (_, KeyCode::Char('['))
-            if state.active_tab == TabId::Code && state.input.value().is_empty() =>
-        {
-            state.diff.select_relative(-1);
-        }
-        (_, KeyCode::Char(']'))
-            if state.active_tab == TabId::Code && state.input.value().is_empty() =>
-        {
-            state.diff.select_relative(1);
-        }
-        // Navegar entre ADRs en Review tab ([ y ])
-        (_, KeyCode::Char('[')) if state.active_tab == TabId::Review => {
-            if state.adrs.selected > 0 {
-                state.adrs.selected -= 1;
-                state.adrs.scroll = 0;
-            }
-        }
-        (_, KeyCode::Char(']')) if state.active_tab == TabId::Review => {
-            if !state.adrs.entries.is_empty() {
-                state.adrs.selected =
-                    (state.adrs.selected + 1).min(state.adrs.entries.len().saturating_sub(1));
-                state.adrs.scroll = 0;
             }
         }
         // Ctrl+U borra la línea del input (convención readline).
@@ -1024,38 +909,6 @@ fn handle_immersive_layout_key(
             confirm_or_send_dashboard_rollback(state);
             true
         }
-        KeyCode::Enter
-            if state.active_tab == TabId::Plan && state.session.mode == ReplMode::Plan =>
-        {
-            state.pending_ipc.push(TuiMessage::Submit {
-                input: "/approve auto".to_string(),
-            });
-            true
-        }
-        KeyCode::Char('a') | KeyCode::Char('A')
-            if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
-        {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState {
-                action: ReviewAction::Approve,
-            });
-            true
-        }
-        KeyCode::Char('r') | KeyCode::Char('R')
-            if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
-        {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState {
-                action: ReviewAction::Reject,
-            });
-            true
-        }
-        KeyCode::Char('m') | KeyCode::Char('M')
-            if alt && state.session.mode == ReplMode::Approval && !state.dashboard.halt.active =>
-        {
-            state.modal = ModalState::ReviewConfirm(ReviewConfirmState {
-                action: ReviewAction::Modify,
-            });
-            true
-        }
         KeyCode::Char('h') | KeyCode::Char('H') if alt && state.session.mode == ReplMode::Auto => {
             request_halt(state);
             true
@@ -1177,46 +1030,8 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
         }
     }
     match mouse.kind {
-        MouseEventKind::ScrollUp if state.active_tab == TabId::Mesa => scroll_chat(state, -3),
-        MouseEventKind::ScrollDown if state.active_tab == TabId::Mesa => scroll_chat(state, 3),
-        MouseEventKind::ScrollUp if state.active_tab == TabId::Plan => {
-            match plan_scroll_target(state, mouse.column, mouse.row) {
-                PlanScrollTarget::Stream => state.plan.scroll = state.plan.scroll.saturating_sub(3),
-                PlanScrollTarget::FileMap => {
-                    state.filemap.scroll = state.filemap.scroll.saturating_sub(3)
-                }
-                PlanScrollTarget::Adr => state.adrs.scroll = state.adrs.scroll.saturating_sub(3),
-            }
-        }
-        MouseEventKind::ScrollDown if state.active_tab == TabId::Plan => {
-            match plan_scroll_target(state, mouse.column, mouse.row) {
-                PlanScrollTarget::Stream => state.plan.scroll = state.plan.scroll.saturating_add(3),
-                PlanScrollTarget::FileMap => {
-                    state.filemap.scroll = state.filemap.scroll.saturating_add(3)
-                }
-                PlanScrollTarget::Adr => state.adrs.scroll = state.adrs.scroll.saturating_add(3),
-            }
-        }
-        MouseEventKind::ScrollUp if state.active_tab == TabId::Code => {
-            state.diff.scroll = state.diff.scroll.saturating_sub(3);
-        }
-        MouseEventKind::ScrollDown if state.active_tab == TabId::Code => {
-            state.diff.scroll = state.diff.scroll.saturating_add(3);
-        }
-        MouseEventKind::ScrollUp if state.active_tab == TabId::Review => {
-            state.adrs.scroll = state.adrs.scroll.saturating_sub(3);
-        }
-        MouseEventKind::ScrollDown if state.active_tab == TabId::Review => {
-            state.adrs.scroll = state.adrs.scroll.saturating_add(3);
-        }
-        MouseEventKind::ScrollUp => {
-            state.history_nav_mode = true;
-            move_history_selection(state, -1);
-        }
-        MouseEventKind::ScrollDown => {
-            state.history_nav_mode = true;
-            move_history_selection(state, 1);
-        }
+        MouseEventKind::ScrollUp => scroll_chat(state, -3),
+        MouseEventKind::ScrollDown => scroll_chat(state, 3),
         MouseEventKind::Down(MouseButton::Left) => {
             if let Some(action) = state
                 .hit_map
@@ -1227,23 +1042,8 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
                 state.selection = None;
                 return;
             }
-            // Click en la fila del tabbar. El tabbar va justo debajo del header,
-            // cuya altura es configurable (1-5), así que su fila se deriva del
-            // layout y no de una constante.
-            if let Some(tab) = tabbar_click(state, current_terminal_size(), mouse.column, mouse.row)
-            {
-                state.active_tab = tab;
-                if tab != TabId::Mesa {
-                    state.history_nav_mode = false;
-                    state.history_hscroll = 0;
-                }
-                state.show_welcome = false;
-                state.selection = None;
-                return;
-            }
             let history_area = content_rect_from_size(state, current_terminal_size());
-            if state.active_tab == TabId::Mesa
-                && let Some(area) = history_area
+            if let Some(area) = history_area
                 && let Some(entry_idx) = history::entry_at_y(state, area, mouse.row)
             {
                 persist_hscroll_for_selected(state);
@@ -1291,8 +1091,7 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
         }
         MouseEventKind::Down(MouseButton::Right) => {
             let history_area = content_rect_from_size(state, current_terminal_size());
-            if state.active_tab == TabId::Mesa
-                && let Some(area) = history_area
+            if let Some(area) = history_area
                 && let Some(entry_idx) = history::entry_at_y(state, area, mouse.row)
             {
                 persist_hscroll_for_selected(state);
@@ -1311,18 +1110,6 @@ pub fn handle_mouse_event(state: &mut AppState, mouse: MouseEvent) {
 
 fn handle_hit_action(state: &mut AppState, action: HitAction) -> bool {
     match action {
-        HitAction::ActivateTab(name) => {
-            let Some(tab) = TabId::from_name(&name) else {
-                return false;
-            };
-            state.active_tab = tab;
-            if tab != TabId::Mesa {
-                state.history_nav_mode = false;
-                state.history_hscroll = 0;
-            }
-            state.show_welcome = false;
-            true
-        }
         HitAction::Command(command) => {
             state.input.set(&command);
             state.command_popup_selected = 0;
@@ -1438,106 +1225,11 @@ fn update_active_split_drag(state: &mut AppState, col: u16, row: u16) -> bool {
             state.panels.set_chrome_height(&id, height);
             return true;
         }
-        "code:main" | "plan:main" | "review:main" => percent_from_x(content_area, col),
-        "code:workers" => {
-            let right = right_split_area(content_area, state.panels.code_main_percent);
-            percent_from_y(right, row)
-        }
-        "plan:right" => {
-            let right = right_split_area(content_area, state.panels.plan_main_percent);
-            percent_from_y(right, row)
-        }
-        "review:right" => {
-            let right = right_split_area(content_area, state.panels.review_main_percent);
-            percent_from_y(right, row)
-        }
         _ => return false,
     };
 
     state.panels.set_percent(&id, percent);
     true
-}
-
-fn percent_from_x(area: Rect, col: u16) -> u16 {
-    if area.w == 0 {
-        return 50;
-    }
-    let offset = col.saturating_sub(area.x).min(area.w.saturating_sub(1));
-    ((offset as u32 * 100) / area.w as u32).clamp(20, 80) as u16
-}
-
-fn percent_from_y(area: Rect, row: u16) -> u16 {
-    if area.h == 0 {
-        return 50;
-    }
-    let offset = row.saturating_sub(area.y).min(area.h.saturating_sub(1));
-    ((offset as u32 * 100) / area.h as u32).clamp(20, 80) as u16
-}
-
-fn right_split_area(content_area: Rect, left_percent: u16) -> Rect {
-    let split = SplitPane::new(
-        Axis::Horizontal,
-        vec![Constraint::Percent(left_percent), Constraint::Fill(1)],
-    );
-    let (cols, _) = split_panes(content_area, &split);
-    cols.get(1).copied().unwrap_or(content_area)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlanScrollTarget {
-    Stream,
-    FileMap,
-    Adr,
-}
-
-fn plan_scroll_target(state: &AppState, col: u16, row: u16) -> PlanScrollTarget {
-    let Some(content_area) = content_rect_from_size(state, current_terminal_size()) else {
-        return PlanScrollTarget::Stream;
-    };
-    let main_split = SplitPane::new(
-        Axis::Horizontal,
-        vec![
-            Constraint::Percent(state.panels.plan_main_percent),
-            Constraint::Fill(1),
-        ],
-    );
-    let (cols, _) = split_panes(content_area, &main_split);
-
-    if cols
-        .first()
-        .copied()
-        .is_some_and(|rect| rect_contains(rect, col, row))
-    {
-        return PlanScrollTarget::Stream;
-    }
-
-    let Some(right) = cols.get(1).copied() else {
-        return PlanScrollTarget::Stream;
-    };
-    let right_split = SplitPane::new(
-        Axis::Vertical,
-        vec![
-            Constraint::Percent(state.panels.plan_right_percent),
-            Constraint::Fill(1),
-        ],
-    );
-    let (rows, _) = split_panes(right, &right_split);
-    if rows
-        .first()
-        .copied()
-        .is_some_and(|rect| rect_contains(rect, col, row))
-    {
-        return PlanScrollTarget::FileMap;
-    }
-    if rows
-        .get(1)
-        .copied()
-        .is_some_and(|rect| rect_contains(rect, col, row))
-    {
-        return PlanScrollTarget::Adr;
-    }
-
-    PlanScrollTarget::Stream
 }
 
 fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
@@ -1566,25 +1258,6 @@ fn screen_rect_from_size(size: Option<(u16, u16)>) -> Option<crate::term::Rect> 
     let (w, h) = size?;
 
     Some(crate::term::Rect::new(0, 0, w, h))
-}
-
-/// La pestaña bajo un clic, solo si el clic cae en la fila del tabbar.
-///
-/// `tab_at_col` mira únicamente la columna: sin comprobar la fila, un clic en
-/// cualquier punto de una vista cuya columna coincidiera con una pestaña
-/// cambiaba de pantalla.
-fn tabbar_click(
-    state: &AppState,
-    size: Option<(u16, u16)>,
-    column: u16,
-    row: u16,
-) -> Option<TabId> {
-    let area = screen_rect_from_size(size)?;
-    let tabbar = layout_areas(area, &state.panels).tabbar;
-    if tabbar.h == 0 || row < tabbar.y || row >= tabbar.bottom() {
-        return None;
-    }
-    tabbar::tab_at_col(tabbar, column, state)
 }
 
 fn content_rect_from_size(state: &AppState, size: Option<(u16, u16)>) -> Option<crate::term::Rect> {
@@ -1999,7 +1672,6 @@ Vistas (tabs)
 3 / /layout mesa        Chat + narración + razonamiento
 4 / /layout codigo      Cambios en código + workers
 5 / /layout revision    Revisión + aprobación
-/auto                  Reactivar navegación automática de layouts
 /welcome               Volver a la pantalla de bienvenida
 /habilidades           Habilidades en Configuración (F2)
 

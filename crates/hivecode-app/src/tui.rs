@@ -178,7 +178,6 @@ fn phase_of(tool: &str) -> &'static str {
         "fs_write" | "fs_edit" | "git_commit" => "writing",
         "command_run" | "verify_run" => "executing",
         "fs_grep" | "find_symbol" | "web_search" | "adr_search" => "searching",
-        "explorar" => "thinking",
         _ => "reading",
     }
 }

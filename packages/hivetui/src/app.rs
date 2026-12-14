@@ -59,10 +59,8 @@ pub async fn run_headless() -> Result<()> {
     let emit = |canvas: &mut Canvas, state: &mut AppState, frame: u64, out: &mut dyn Write| {
         renderer::render(canvas, state);
         let rows = canvas.to_text_rows();
-        // The tab goes out as its slug, not as the enum's Debug name: renaming a
-        // variant would silently break every E2E assertion that waits on
-        // `f.tab === "..."`. The slug is the stable public identifier.
-        let tab = state.active_tab.slug();
+        // There is a single view; the field stays so the frame format does not change.
+        let tab = "chat";
         let mode = format!("{:?}", state.session.mode).to_lowercase();
         let running = state.running;
         let row_json: Vec<String> = rows
@@ -456,7 +454,6 @@ pub async fn run() -> Result<()> {
             _ = anim_tick_timer.tick() => {
                 state.anim_tick = (state.anim_tick + 1) % 8;
                 state.slow_tick = (state.slow_tick + 1) % 30;
-                state.tick_layout_transition();
                 state.promote_tool_approval();
                 state.clock = Local::now().format("%H:%M:%S").to_string();
                 draw_pending = true;

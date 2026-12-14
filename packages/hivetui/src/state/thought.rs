@@ -13,10 +13,9 @@
 //! | `Narracion` | `narrative_chunk` — lo que el agente dice | expandido |
 //! | `ToolStart` / `ToolDone` | `tool_call` / `tool_done` | expandido |
 //! | `Pregunta` | `agentMcpOff` — el agente necesita algo del usuario | expandido |
-//! | `Bloqueado` | `esperando` | expandido |
 //! | `Error` | errores de tool y del enjambre | expandido |
 
-use crate::state::{BeeState, ToolCall, WaitingAgent};
+use crate::state::{BeeState, ToolCall};
 
 /// Una entrada del stream. El enum discrimina en vez de un struct con campos
 /// opcionales: seis de ocho variantes no usan `content`, y con un struct
@@ -65,12 +64,6 @@ pub enum StreamEntry {
         texto: String,
         mcp_apagados: Vec<String>,
     },
-    Bloqueado {
-        agent: String,
-        ts: u64,
-        esperando_a: Vec<String>,
-        razon: String,
-    },
     Error {
         agent: String,
         ts: u64,
@@ -86,7 +79,6 @@ impl StreamEntry {
             | StreamEntry::ToolStart { agent, .. }
             | StreamEntry::ToolDone { agent, .. }
             | StreamEntry::Pregunta { agent, .. }
-            | StreamEntry::Bloqueado { agent, .. }
             | StreamEntry::Error { agent, .. } => agent,
         }
     }
@@ -98,7 +90,6 @@ impl StreamEntry {
             | StreamEntry::ToolStart { ts, .. }
             | StreamEntry::ToolDone { ts, .. }
             | StreamEntry::Pregunta { ts, .. }
-            | StreamEntry::Bloqueado { ts, .. }
             | StreamEntry::Error { ts, .. } => *ts,
         }
     }
@@ -119,7 +110,6 @@ impl StreamEntry {
             StreamEntry::ToolDone { ok: true, .. } => "✓",
             StreamEntry::ToolDone { ok: false, .. } => "✗",
             StreamEntry::Pregunta { .. } => "💬",
-            StreamEntry::Bloqueado { .. } => "⏳",
             StreamEntry::Error { .. } => "✗",
         }
     }
@@ -149,15 +139,6 @@ impl StreamEntry {
                 }
             }
             StreamEntry::Pregunta { texto, .. } => texto.clone(),
-            StreamEntry::Bloqueado {
-                razon, esperando_a, ..
-            } => {
-                if esperando_a.is_empty() {
-                    razon.clone()
-                } else {
-                    format!("{razon} · {}", esperando_a.join(" "))
-                }
-            }
             StreamEntry::Error { mensaje, .. } => mensaje.clone(),
         }
     }
@@ -242,15 +223,6 @@ impl ThoughtStreamState {
             tool: call.tool.clone(),
             resumen: call.args_summary.clone(),
             bee_state: call.bee_state,
-        });
-    }
-
-    pub fn push_waiting(&mut self, waiting: &WaitingAgent) {
-        self.push(StreamEntry::Bloqueado {
-            agent: waiting.agent.clone(),
-            ts: waiting.since,
-            esperando_a: waiting.waiting_for.clone(),
-            razon: waiting.reason_label().to_string(),
         });
     }
 
@@ -487,15 +459,9 @@ mod tests {
                 texto: "p".into(),
                 mcp_apagados: vec![],
             },
-            StreamEntry::Bloqueado {
-                agent: "a".into(),
-                ts: 6,
-                esperando_a: vec![],
-                razon: "r".into(),
-            },
             StreamEntry::Error {
                 agent: "a".into(),
-                ts: 7,
+                ts: 6,
                 mensaje: "m".into(),
             },
         ];
@@ -519,20 +485,5 @@ mod tests {
         };
         assert_eq!(q.glyph(), "💬");
         assert!(q.summary().contains("navegador"));
-    }
-
-    #[test]
-    fn a_wait_names_its_cause_not_a_sentence() {
-        let mut stream = ThoughtStreamState::default();
-        stream.push_waiting(&WaitingAgent {
-            agent: "topo".into(),
-            waiting_for: vec![],
-            reason: "dependencia".into(),
-            since: 5,
-        });
-        match &stream.entries[0] {
-            StreamEntry::Bloqueado { razon, .. } => assert_eq!(razon, "esperando dependencia"),
-            other => panic!("{other:?}"),
-        }
     }
 }

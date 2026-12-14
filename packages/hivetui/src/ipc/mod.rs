@@ -146,18 +146,6 @@ pub enum BunMessage {
         fresh: bool,
     },
 
-    SwarmCollaboration {
-        event_id: String,
-        delegation_id: String,
-        task_id: Option<String>,
-        session_id: Option<String>,
-        from: String,
-        to: String,
-        kind: String,
-        summary: String,
-        at: u64,
-    },
-
     // ── Workers y coordinador ──────────────────────────────────────────────────
     WorkerUpdate {
         parent_id: Option<String>,
@@ -544,93 +532,10 @@ pub enum BunMessage {
         #[serde(default)]
         at: u64,
     },
-    /// Un agente no puede avanzar hasta que pase algo. `razon` nombra la causa
-    /// (`"subagente"`, `"dependencia"`), no una frase, para
-    /// que la UI pueda agrupar por motivo.
-    Esperando {
-        agent: String,
-        #[serde(default)]
-        esperando_a: Vec<String>,
-        razon: String,
-        #[serde(default)]
-        task_id: Option<String>,
-        #[serde(default)]
-        at: u64,
-    },
-
-    /// El enjambre entero, una vez. Llega en `init` y en cada alta/baja de
-    /// agente; nunca en el camino caliente.
-    ///
-    /// Es `describeSwarmCapabilities()` serializado: un solo roster, una sola
-    /// lectura de los campos de capacidad. `mcp[].state` viaja con él para que
-    /// la UI pueda marcar especialistas bloqueados antes de la primera decisión,
-    /// sin esperar a `agentMcpOff`.
-    RosterSnapshot {
-        agentes: Vec<IpcRosterAgent>,
-        #[serde(default)]
-        mcp_servers: Vec<IpcRosterMcp>,
-    },
-    /// La carga efectiva de un agente en este turno.
-    ///
-    /// No es el perfil declarado: el descubrimiento (`search_knowledge`) lo
-    /// amplía, así que la lista cambia a lo largo de la tarea.
-    /// Reemplaza la anterior del mismo agente.
-    CargaActual {
-        agent: String,
-        #[serde(default)]
-        tools: Vec<String>,
-        #[serde(default)]
-        skills: Vec<String>,
-        /// De dónde salió el conjunto de herramientas.
-        #[serde(default)]
-        origen: String,
-        /// Skills en la carga mínima: disponibles sin descubrir nada.
-        #[serde(default)]
-        minimal: Vec<String>,
-        #[serde(default)]
-        at: u64,
-    },
-
     /// Captura cualquier tipo de mensaje desconocido — evita que serde falle
     /// y corrompa el canal IPC cuando TypeScript agrega nuevos tipos.
     #[serde(other)]
     Unknown,
-}
-
-/// Un especialista del roster.
-#[derive(Debug, Clone, Deserialize)]
-pub struct IpcRosterAgent {
-    pub id: String,
-    /// Rol interno: `backend`, `frontend`… lo que viaja por el bus.
-    pub rol: String,
-    /// Alias visible: `Topo`, `Quetzal`… lo que el usuario lee.
-    pub alias: String,
-    #[serde(default)]
-    pub funcion: String,
-    /// 0 = comandante … 5 = on-demand. Misma escala que `AgentTier`.
-    #[serde(default)]
-    pub nivel: u8,
-    #[serde(default)]
-    pub tools: Vec<String>,
-    #[serde(default)]
-    pub mcp: Vec<IpcRosterMcpRef>,
-}
-
-/// Un servidor MCP y su estado. `apagado` bloquea a quien dependa de él.
-#[derive(Debug, Clone, Deserialize)]
-pub struct IpcRosterMcpRef {
-    pub name: String,
-    /// "activo" | "disponible" | "apagado"
-    pub state: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct IpcRosterMcp {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub tools: u64,
-    pub state: String,
 }
 
 // ── Tipos de datos para nuevos mensajes ───────────────────────────────────────
@@ -1200,43 +1105,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn esperando_arrives_with_its_cause_and_targets() {
-        let msg = parse(
-            r#"{"protocol_version":1,"priority":"normal","seq":4,"type":"esperando","payload":{"agent":"topo","esperando_a":["condor"],"razon":"dependencia","at":1700000000000}}"#,
-        );
-        match msg {
-            BunMessage::Esperando {
-                agent,
-                esperando_a,
-                razon,
-                ..
-            } => {
-                assert_eq!(agent, "topo");
-                assert_eq!(razon, "dependencia");
-                assert_eq!(esperando_a, vec!["condor".to_string()]);
-            }
-            other => panic!("esperaba esperando, llegó {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_sequential_wait_with_no_targets_still_parses() {
-        // Una espera sin dependencias concretas: la lista vacía es legítima.
-        let msg = parse(
-            r#"{"protocol_version":1,"priority":"normal","seq":5,"type":"esperando","payload":{"agent":"topo","esperando_a":[],"razon":"dependencia","at":1}}"#,
-        );
-        match msg {
-            BunMessage::Esperando {
-                esperando_a, razon, ..
-            } => {
-                assert!(esperando_a.is_empty());
-                assert_eq!(razon, "dependencia");
-            }
-            other => panic!("esperaba esperando, llegó {other:?}"),
-        }
-    }
-
     /// Lo que el espejo de TypeScript NO puede detectar.
     ///
     /// Si alguien renombra `duration_ms` en un lado, serde **no** degrada a 0:
@@ -1285,56 +1153,6 @@ mod tests {
     }
 
     // ── Roster ─────────────────────────────────────────────────────────────
-
-    #[test]
-    fn roster_snapshot_deserializes_identity_and_capabilities() {
-        let msg = parse(
-            r#"{"protocol_version":1,"priority":"low","seq":11,"type":"roster_snapshot","payload":{"agentes":[{"id":"agent-1","rol":"backend","alias":"Topo","funcion":"Excava la infraestructura.","nivel":2,"tools":["fs_read","fs_write"],"mcp":[{"name":"obscura","state":"apagado"}]}],"mcp_servers":[{"id":"s1","name":"obscura","tools":37,"state":"apagado"}]}}"#,
-        );
-        match msg {
-            BunMessage::RosterSnapshot {
-                agentes,
-                mcp_servers,
-            } => {
-                assert_eq!(agentes.len(), 1);
-                let a = &agentes[0];
-                assert_eq!(a.id, "agent-1");
-                assert_eq!(a.rol, "backend");
-                assert_eq!(a.alias, "Topo");
-                assert!(a.funcion.contains("infraestructura"));
-                assert_eq!(a.nivel, 2);
-                assert_eq!(a.tools, vec!["fs_read".to_string(), "fs_write".to_string()]);
-                assert_eq!(a.mcp.len(), 1);
-                assert_eq!(a.mcp[0].name, "obscura");
-                assert_eq!(a.mcp[0].state, "apagado");
-                assert_eq!(mcp_servers.len(), 1);
-                assert_eq!(mcp_servers[0].tools, 37);
-            }
-            other => panic!("esperaba roster_snapshot, llegó {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_roster_agent_without_mcp_or_function_still_parses() {
-        // Un subagente efímero no tiene MCP ni descripción larga. La ausencia no
-        // puede costar el snapshot entero.
-        let msg = parse(
-            r#"{"protocol_version":1,"priority":"low","seq":12,"type":"roster_snapshot","payload":{"agentes":[{"id":"h1","rol":"scout","alias":"Hormiga-01","nivel":5,"tools":[]}]}}"#,
-        );
-        match msg {
-            BunMessage::RosterSnapshot {
-                agentes,
-                mcp_servers,
-            } => {
-                let a = &agentes[0];
-                assert_eq!(a.alias, "Hormiga-01");
-                assert_eq!(a.funcion, "");
-                assert!(a.mcp.is_empty());
-                assert!(mcp_servers.is_empty());
-            }
-            other => panic!("esperaba roster_snapshot, llegó {other:?}"),
-        }
-    }
 
     // ── Preexistentes ──────────────────────────────────────────────────────
 
