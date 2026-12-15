@@ -89,9 +89,11 @@ pub fn render(canvas: &mut Canvas, area: Rect, state: &AppState) {
         // provider  ·  model
         let provider = context
             .map(|ctx| ctx.provider.as_str())
+            .filter(|p| !p.is_empty())
             .unwrap_or(&state.session.provider);
         let model = context
             .map(|ctx| ctx.model.as_str())
+            .filter(|m| !m.is_empty())
             .unwrap_or(&state.session.model);
         if !provider.is_empty() {
             sep!();

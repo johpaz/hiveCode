@@ -13,18 +13,9 @@
 | `src/widgets/` | Pantallas y componentes: `focus_layout` (Mesa), `plan_layout`, `code_layout`, `review_layout`, `header`, `statusbar`, `tabbar`, `input`, `command_popup`, `settings_hub`, `config_modal`, `info_modal`, `plan_approval_modal`, `agent_card`, `activity_toast`. |
 | `src/term/`, `src/ui/` | Canvas de celdas, estilos, tema, Markdown, tablas, listas virtuales, hit-testing. |
 
-## Vistas
+## Vista
 
-La tecla `1`–`4` (con el input vacío) fija la vista y desactiva el enrutado automático hasta la siguiente tarea.
-
-| # | Vista | Contenido |
-|---|-------|-----------|
-| 1 | **CHAT** | Conversación con BEE y, a la derecha, su razonamiento en vivo. Es la vista al abrir. |
-| 2 | **PLAN** | Spec, plan y fases. En modo `plan`, `Enter` aprueba (`/approve auto`). |
-| 3 | **CÓDIGO** | Diff activo o mapa de archivos. |
-| 4 | **REVISIÓN** | Hallazgos, mapa de riesgo y veredicto. |
-
-La vista se enruta sola según el estado de la tarea (`state.tab_locked` lo impide tras elegir a mano). Otras superficies: registro (`/logs`), configuración (`F2`).
+La TUI es una sola vista: el chat con BEE (conversación y razonamiento en vivo). El plan del modo `plan` se aprueba en una ventana (`Enter` aprueba, `/approve auto|review`, `/reject`). Otras superficies: registro (`/logs`), configuración (`F2`). Se quitaron las pestañas PLAN, CÓDIGO y REVISIÓN porque dependían de mensajes que el servidor nunca envía.
 
 ## Teclas
 

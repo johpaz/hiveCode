@@ -125,6 +125,13 @@ impl Ui for Terminal {
                         json!({"type": "tool_denied", "name": name, "reason": reason})
                     }
                     Event::Waiting { message } => json!({"type": "waiting", "message": message}),
+                    Event::Context {
+                        tokens,
+                        estimated,
+                        window,
+                    } => {
+                        json!({"type": "context", "tokens": tokens, "estimated": estimated, "window": window})
+                    }
                 };
                 println!("{line}");
             }
@@ -137,6 +144,7 @@ impl Ui for Terminal {
                 Event::ToolStart { name, .. } => eprintln!("· {name}"),
                 Event::ToolDone { .. } => {}
                 Event::Waiting { message } => eprintln!("⏳ {message}"),
+                Event::Context { .. } => {}
             },
         }
     }

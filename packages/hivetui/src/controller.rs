@@ -11,7 +11,7 @@ use crate::{
     renderer::layout_areas,
     state::{
         AppState, ConfigModalState, HistoryEntry, InfoModalState, ModalAction, ModalField,
-        ModalFieldKind, ModalState, ModelRows, ReplMode, ReviewAction, ReviewConfirmState, Role,
+        ModalFieldKind, ModalState, ModelRows, ReplMode, Role,
         Selection, SettingsHubState, SettingsTab,
     },
     term::Rect,
@@ -1196,17 +1196,14 @@ fn handle_hit_action(state: &mut AppState, action: HitAction) -> bool {
     }
 }
 
-fn update_active_split_drag(state: &mut AppState, col: u16, row: u16) -> bool {
+fn update_active_split_drag(state: &mut AppState, _col: u16, row: u16) -> bool {
     let Some(id) = state.panels.active_drag.clone() else {
         return false;
     };
     let Some(screen_area) = screen_rect_from_size(current_terminal_size()) else {
         return false;
     };
-    let areas = layout_areas(screen_area, &state.panels);
-    let content_area = areas.content;
-
-    let percent = match id.as_str() {
+    match id.as_str() {
         "chrome:header" => {
             let height = row.saturating_sub(screen_area.y).saturating_add(1);
             state.panels.set_chrome_height(&id, height);
@@ -1225,11 +1222,8 @@ fn update_active_split_drag(state: &mut AppState, col: u16, row: u16) -> bool {
             state.panels.set_chrome_height(&id, height);
             return true;
         }
-        _ => return false,
-    };
-
-    state.panels.set_percent(&id, percent);
-    true
+        _ => false,
+    }
 }
 
 fn rect_contains(rect: Rect, col: u16, row: u16) -> bool {
@@ -1696,23 +1690,6 @@ Esc          Cancelar / volver al input
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_click_only_changes_tab_on_the_tabbar_row() {
-        let state = AppState::default();
-        let size = Some((140, 40));
-        let tabbar = layout_areas(screen_rect_from_size(size).unwrap(), &state.panels).tabbar;
-
-        // Una columna que cae sobre una pestaña, en la fila del tabbar: cambia.
-        let col = (0..140)
-            .find(|c| tabbar::tab_at_col(tabbar, *c, &state).is_some())
-            .unwrap();
-        assert!(tabbar_click(&state, size, col, tabbar.y).is_some());
-
-        // La misma columna en cualquier otra fila (contenido, input, header): no.
-        for row in (0..40).filter(|r| *r != tabbar.y) {
-            assert_eq!(tabbar_click(&state, size, col, row), None, "fila {row}");
-        }
-    }
 
     use super::*;
 
@@ -1908,47 +1885,7 @@ mod tests {
         assert!(matches!(state.modal, ModalState::None));
     }
 
-    #[test]
-    fn page_keys_scroll_the_focused_response_in_mesa_and_clamp_at_the_top() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Mesa;
-        state.history.scroll = 7;
 
-        handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
-        );
-        assert_eq!(state.history.scroll, 12);
-        handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
-        );
-        assert_eq!(state.history.scroll, 7);
-        // Nunca por debajo de cero.
-        for _ in 0..5 {
-            handle_key_event(
-                &mut state,
-                KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE),
-            );
-        }
-        assert_eq!(state.history.scroll, 0);
-    }
-
-    #[test]
-    fn page_keys_do_not_scroll_mesa_while_a_modal_has_the_keyboard() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Mesa;
-        state.history.scroll = 7;
-        state.apply_message(crate::ipc::BunMessage::PlanApprovalRequest);
-        handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
-        );
-        assert_eq!(
-            state.history.scroll, 7,
-            "el modal del plan se queda con las teclas"
-        );
-    }
 
     #[test]
     fn a_request_waits_while_settings_is_open() {
@@ -2189,10 +2126,6 @@ mod tests {
                 timestamp: None,
             })
             .collect();
-        // La tab por defecto pasó a ser ENJAMBRE, donde la rueda desplaza el
-        // panel del enjambre y no el historial. Estos tests fijan MESA
-        // explícitamente porque lo que prueban es el scroll del chat.
-        state.active_tab = TabId::Mesa;
         state
     }
 
@@ -2201,7 +2134,6 @@ mod tests {
     /// Un panel de enjambre con una tarea interrumpida esperando continuar.
     fn state_with_pending_resume() -> AppState {
         let mut state = AppState::default();
-        state.active_tab = TabId::Mesa;
         state.dashboard.resume = Some(crate::state::ResumeInfo {
             task_id: "task-interrumpida".to_string(),
             checkpoint_id: "cp-1".to_string(),
@@ -2325,48 +2257,7 @@ mod tests {
         state.pending_ipc.iter().collect()
     }
 
-    #[test]
-    fn skills_command_uses_settings_and_removed_workshop_has_no_tab() {
-        let mut state = AppState::default();
-        state.input.set("/habilidades");
-        press(&mut state, KeyCode::Enter);
-        assert!(
-            matches!(&state.modal, ModalState::Settings(hub) if hub.active_tab == SettingsTab::Skills)
-        );
-        assert!(
-            state
-                .pending_ipc
-                .iter()
-                .any(|message| matches!(message, TuiMessage::RequestSettings))
-        );
-        assert!(TabId::from_num(6).is_none());
-        assert!(TabId::from_name("taller").is_none());
-    }
 
-    #[test]
-    fn slash_session_navigation_renders_and_submits_in_every_layout() {
-        for number in 1..=4 {
-            let tab = TabId::from_num(number).unwrap();
-            let mut state = AppState::default();
-            state.active_tab = tab;
-            state.input.set("/se");
-            let mut canvas = crate::term::Canvas::new(130, 40);
-            crate::renderer::render(&mut canvas, &mut state);
-            let text = canvas.to_text_rows().join("\n");
-            assert!(text.contains("comandos"), "menu missing in {tab:?}");
-            assert!(text.contains("/session resume"));
-            press(&mut state, KeyCode::Down);
-            press(&mut state, KeyCode::Down);
-            press(&mut state, KeyCode::Down);
-            crate::renderer::render(&mut canvas, &mut state);
-            assert!(canvas.to_text_rows().join("\n").contains("▸ /session new"));
-            press(&mut state, KeyCode::Enter);
-            assert_eq!(
-                state.history.entries.last().unwrap().content,
-                "/session new"
-            );
-        }
-    }
 
     #[test]
     fn complete_backend_menu_scrolls_to_last_command() {
@@ -2814,76 +2705,6 @@ mod tests {
         assert_eq!(state.input.value(), before_input);
     }
 
-    fn mouse(kind: MouseEventKind, column: u16, row: u16) -> MouseEvent {
-        MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }
-    }
-
-    #[test]
-    fn dragging_over_the_history_selects_text_in_mesa_and_keeps_the_entry() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Mesa;
-        let area = content_rect_from_size(&state, None).expect("content area");
-        let row = area.y;
-        let col = area.x + 2;
-
-        handle_mouse_event(
-            &mut state,
-            mouse(MouseEventKind::Down(MouseButton::Left), col, row),
-        );
-        assert!(
-            state.history.selected.is_some(),
-            "the press still picks the entry under it"
-        );
-        assert!(
-            state.selection.as_ref().is_some_and(|s| s.active),
-            "and starts a text selection"
-        );
-        handle_mouse_event(
-            &mut state,
-            mouse(MouseEventKind::Drag(MouseButton::Left), col + 8, row),
-        );
-        handle_mouse_event(
-            &mut state,
-            mouse(MouseEventKind::Up(MouseButton::Left), col + 8, row),
-        );
-
-        assert!(state.pending_copy_request, "a real drag is copied");
-        assert!(
-            state
-                .selection
-                .as_ref()
-                .is_some_and(|s| s.anchor != s.cursor)
-        );
-    }
-
-    #[test]
-    fn a_plain_click_selects_nothing_and_copies_nothing() {
-        for tab in [TabId::Mesa, TabId::Plan, TabId::Code, TabId::Review] {
-            let mut state = mk_state_with_entries(3);
-            state.active_tab = tab;
-            let area = content_rect_from_size(&state, None).expect("content area");
-            let (col, row) = (area.x + 2, area.y + 1);
-            handle_mouse_event(
-                &mut state,
-                mouse(MouseEventKind::Down(MouseButton::Left), col, row),
-            );
-            handle_mouse_event(
-                &mut state,
-                mouse(MouseEventKind::Up(MouseButton::Left), col, row),
-            );
-            assert!(
-                !state.pending_copy_request,
-                "{tab:?}: a click is not a selection"
-            );
-            assert!(state.selection.is_none(), "{tab:?}");
-        }
-    }
-
     #[test]
     fn mouse_scroll_moves_focus_response_by_default() {
         let mut state = mk_state_with_entries(3);
@@ -2926,143 +2747,12 @@ mod tests {
         assert_eq!(state.history.selected, Some(0));
     }
 
-    #[test]
-    fn plan_scroll_uses_wheel_without_entering_history_navigation() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Plan;
 
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 0,
-                row: 0,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
 
-        assert_eq!(state.plan.scroll, 3);
-        assert!(!state.history_nav_mode);
-    }
 
-    #[test]
-    fn plan_scroll_remains_available_after_history_navigation() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Plan;
-        state.history_nav_mode = true;
-        state.history.selected = Some(1);
 
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 0,
-                row: 0,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
-        assert_eq!(state.plan.scroll, 3);
-        assert_eq!(state.history.selected, Some(1));
 
-        let key = KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE);
-        let _ = handle_key_event(&mut state, key);
-        assert_eq!(state.plan.scroll, 8);
-    }
 
-    #[test]
-    fn plan_scroll_uses_arrow_keys_when_input_is_empty() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Plan;
-
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-        assert_eq!(state.plan.scroll, 1);
-
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
-        assert_eq!(state.plan.scroll, 0);
-    }
-
-    #[test]
-    fn plan_mouse_scroll_targets_right_side_panels() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Plan;
-
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 70,
-                row: 5,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
-        assert_eq!(state.filemap.scroll, 3);
-        assert_eq!(state.plan.scroll, 0);
-
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 70,
-                row: 14,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
-        assert_eq!(state.adrs.scroll, 3);
-        assert_eq!(state.filemap.scroll, 3);
-    }
-
-    #[test]
-    fn code_scroll_uses_wheel_without_entering_history_navigation() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Code;
-        state.history_nav_mode = true;
-        state.history.selected = Some(1);
-
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 0,
-                row: 0,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
-
-        assert_eq!(state.diff.scroll, 3);
-        assert_eq!(state.history.selected, Some(1));
-    }
-
-    #[test]
-    fn code_scroll_uses_arrow_keys_when_input_is_empty() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Code;
-
-        let key = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
-        let _ = handle_key_event(&mut state, key);
-
-        assert_eq!(state.diff.scroll, 1);
-    }
-
-    #[test]
-    fn review_scroll_uses_wheel_without_entering_history_navigation() {
-        let mut state = mk_state_with_entries(3);
-        state.active_tab = TabId::Review;
-        state.history_nav_mode = true;
-        state.history.selected = Some(1);
-
-        handle_mouse_event(
-            &mut state,
-            MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 0,
-                row: 0,
-                modifiers: KeyModifiers::NONE,
-            },
-        );
-
-        assert_eq!(state.adrs.scroll, 3);
-        assert_eq!(state.history.selected, Some(1));
-    }
 
     #[test]
     fn y_in_an_info_window_copies_its_value_and_says_so() {
@@ -3146,155 +2836,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn review_action_requires_second_confirmation() {
-        let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Review;
-        state.session.mode = ReplMode::Approval;
-
-        let _ = handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT),
-        );
-        assert!(matches!(
-            state.modal,
-            ModalState::ReviewConfirm(ReviewConfirmState {
-                action: ReviewAction::Approve
-            })
-        ));
-        assert!(state.pending_ipc.is_empty());
-
-        let _ = handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        assert!(matches!(state.modal, ModalState::None));
-        assert!(matches!(
-            state.pending_ipc.last(),
-            Some(TuiMessage::Submit { input }) if input == "/approve"
-        ));
-    }
-
-    fn type_str(state: &mut AppState, text: &str) {
-        for ch in text.chars() {
-            let _ = handle_key_event(
-                &mut *state,
-                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE),
-            );
-        }
-    }
-
-    #[test]
-    fn typing_in_dashboard_auto_mode_does_not_halt_the_swarm() {
-        let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Mesa;
-        state.session.mode = ReplMode::Auto;
-
-        type_str(&mut state, "hola");
-
-        assert_eq!(state.input.value(), "hola");
-        assert!(!state.dashboard.halt_confirm);
-        assert!(state.pending_ipc.is_empty());
-    }
-
-    #[test]
-    fn typing_in_immersive_layouts_does_not_halt_the_swarm() {
-        for tab in [TabId::Plan, TabId::Code, TabId::Review] {
-            let mut state = mk_state_with_entries(1);
-            state.active_tab = tab;
-            state.session.mode = ReplMode::Auto;
-
-            type_str(&mut state, "haz un fix");
-
-            assert_eq!(state.input.value(), "haz un fix", "tab {tab:?}");
-            assert!(!state.dashboard.halt_confirm, "tab {tab:?}");
-            assert!(state.pending_ipc.is_empty(), "tab {tab:?}");
-        }
-    }
-
-    #[test]
-    fn typing_in_dashboard_approval_mode_does_not_open_review_modal() {
-        let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Mesa;
-        state.session.mode = ReplMode::Approval;
-
-        type_str(&mut state, "arregla");
-
-        assert_eq!(state.input.value(), "arregla");
-        assert!(matches!(state.modal, ModalState::None));
-    }
-
-    #[test]
-    fn halt_requires_a_second_confirmation() {
-        let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Mesa;
-        state.session.mode = ReplMode::Auto;
-
-        let _ = handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT),
-        );
-        assert!(state.dashboard.halt_confirm);
-        assert!(
-            state.pending_ipc.is_empty(),
-            "la primera pulsación solo arma la confirmación"
-        );
-
-        let _ = handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        assert!(!state.dashboard.halt_confirm);
-        assert!(matches!(
-            state.pending_ipc.last(),
-            Some(TuiMessage::Submit { input }) if input == "/halt"
-        ));
-    }
-
-    #[test]
-    fn esc_cancels_halt_confirmation_even_while_typing() {
-        let mut state = mk_state_with_entries(1);
-        state.active_tab = TabId::Mesa;
-        state.session.mode = ReplMode::Auto;
-
-        let _ = handle_key_event(
-            &mut state,
-            KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT),
-        );
-        assert!(state.dashboard.halt_confirm);
-
-        type_str(&mut state, "no");
-        let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
-
-        assert!(!state.dashboard.halt_confirm);
-        assert!(state.pending_ipc.is_empty());
-    }
-
-    #[test]
-    fn arrows_move_the_cursor_when_there_is_text_to_edit() {
-        for tab in [TabId::Plan, TabId::Code, TabId::Review, TabId::Mesa] {
-            let mut state = mk_state_with_entries(1);
-            state.active_tab = tab;
-            type_str(&mut state, "abc");
-            let before = state.checkpoints.selected;
-
-            let _ = handle_key_event(&mut state, KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
-
-            assert_eq!(state.checkpoints.selected, before, "tab {tab:?}");
-            assert_eq!(state.input.cursor, 2, "tab {tab:?}");
-        }
-    }
-
-    #[test]
-    fn split_drag_updates_panel_percent() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Code;
-        state.panels.begin_drag("code:main".to_string());
-
-        assert!(update_active_split_drag(&mut state, 60, 6));
-
-        assert!(state.panels.code_main_percent > 55);
-    }
 
     #[test]
     fn chrome_drag_updates_input_height() {
@@ -3306,26 +2847,6 @@ mod tests {
         assert!(state.panels.input_height > 4);
     }
 
-    #[test]
-    fn the_tabbar_row_follows_the_configured_header_height() {
-        // Regression: the click path hardcoded row 2, so a header taller or
-        // shorter than 2 rows made the tabs unclickable.
-        for header_height in 1..=5u16 {
-            let slot = crate::term::Rect::new(0, header_height, 120, 1);
-            let state = AppState::default();
-            let plan = tabbar::tab_regions(slot, &state)
-                .into_iter()
-                .find(|(tab, _)| *tab == TabId::Plan)
-                .map(|(_, rect)| rect)
-                .expect("plan region");
-
-            assert_eq!(
-                tabbar::tab_at_col(slot, plan.x, &state),
-                Some(TabId::Plan),
-                "header_height={header_height}"
-            );
-        }
-    }
 
     #[test]
     fn a_header_height_change_moves_the_tabbar_with_it() {

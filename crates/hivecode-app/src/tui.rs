@@ -232,6 +232,16 @@ impl Ui for TuiUi {
             Event::ToolDone { name, ok } => self.finish(agent, name, *ok, ""),
             Event::ToolDenied { name, reason } => self.finish(agent, name, false, reason),
             Event::Waiting { message } => self.note(&format!("⏳ {agent}: {message}")),
+            Event::Context {
+                tokens,
+                estimated,
+                window,
+            } => self.send(
+                "low",
+                "coordinator_context",
+                json!({"agent": "bee", "provider": "", "model": "", "context_window": window,
+                    "input_tokens": tokens, "estimated": estimated}),
+            ),
         }
     }
 

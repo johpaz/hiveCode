@@ -334,6 +334,13 @@ pub enum Event {
     Waiting {
         message: String,
     },
+    /// The size of the request the model just answered, in tokens: what the provider counted, or an
+    /// estimate (one token per four bytes) when it reported nothing.
+    Context {
+        tokens: u64,
+        estimated: bool,
+        window: Option<u64>,
+    },
 }
 
 /// How long the host keeps asking a provider that says it is not ready (a model being loaded).
@@ -360,6 +367,7 @@ pub struct Host {
     store: Store,
     /// Attachments (images) for the next turn: the first `run` takes them.
     attachments: Mutex<Vec<Value>>,
+    context_window: Option<u64>,
 }
 
 impl Host {
@@ -417,6 +425,7 @@ impl Host {
             budget: config.budget,
             store,
             attachments: Mutex::default(),
+            context_window: config.context_window,
         })
     }
 
@@ -560,6 +569,18 @@ impl Host {
                         waited += delay;
                         delay = (delay * 2).min(std::time::Duration::from_secs(30));
                     };
+                    let (tokens, estimated) = match reply.usage.as_ref().map(|u| u.input_tokens) {
+                        Some(n) if n > 0 => (n, false),
+                        _ => (
+                            serde_json::to_string(&request).map_or(0, |s| s.len() as u64 / 4),
+                            true,
+                        ),
+                    };
+                    on_event(Event::Context {
+                        tokens,
+                        estimated,
+                        window: self.context_window,
+                    });
                     frame = self
                         .dispatch(json!({"op": "advance", "execution_id": execution_id,
                             "outcome": {"type": "model", "reply": reply}}))

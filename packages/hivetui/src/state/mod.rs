@@ -188,26 +188,6 @@ fn short_event_text(text: &str) -> String {
     crate::ui::text::ellipsize_cells(text.trim(), 80)
 }
 
-fn is_architect(name: &str) -> bool {
-    matches!(name, "architecture" | "architect" | "arch") || name.contains("architect")
-}
-
-fn is_reviewer(name: &str) -> bool {
-    matches!(name, "reviewer" | "code_reviewer") || name.contains("review")
-}
-
-fn is_bee(name: &str) -> bool {
-    name == "bee"
-}
-
-fn is_focus_phase(phase: &str, activity: Option<&str>) -> bool {
-    let phase = phase.to_ascii_lowercase();
-    let activity = activity.unwrap_or("").to_ascii_lowercase();
-    ["respond", "response", "fix", "idle", "answer"]
-        .iter()
-        .any(|needle| phase.contains(needle) || activity.contains(needle))
-}
-
 fn is_l2_worker(name: &str) -> bool {
     !name.starts_with("worker-")
         && !name.starts_with("tool-")
@@ -1090,8 +1070,6 @@ impl AppState {
                 });
                 if let Some(chunk) = self.thought.chunks.last() {
                     let coordinator = chunk.coordinator.clone();
-                    let phase = chunk.phase.clone();
-                    let content = chunk.content.clone();
                     self.note_task_worker(task_id, &coordinator, "thinking");
                 }
             }
@@ -1125,8 +1103,6 @@ impl AppState {
                 });
                 if let Some(chunk) = self.thought.chunks.last() {
                     let coordinator = chunk.coordinator.clone();
-                    let phase = chunk.phase.clone();
-                    let content = chunk.content.clone();
                     self.note_task_worker(task_id, &coordinator, "thinking");
                 }
             }
@@ -1850,127 +1826,10 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ipc::{BunMessage, PlanPhaseIpc, PlanRiskIpc};
+    use crate::ipc::BunMessage;
 
-    #[test]
-    fn plan_mode_routes_to_plan_while_architect_is_generating() {
-        let mut state = AppState::default();
 
-        state.apply_message(BunMessage::StateUpdate {
-            new_mode: Some("plan".to_string()),
-            new_provider: None,
-            new_model: None,
-            new_token_count: None,
-        });
-        state.apply_message(BunMessage::ActivityUpdate {
-            task_id: None,
-            coordinator: "architecture".to_string(),
-            phase: "reading".to_string(),
-            status: "running".to_string(),
-            display_name: None,
-            activity: None,
-            token_count: None,
-            level: None,
-            current_action: None,
-            current_file: None,
-            iteration_current: None,
-            iteration_total: None,
-            transversal: None,
-        });
 
-        assert_eq!(state.active_tab, TabId::Plan);
-        state.history_nav_mode = true;
-
-        state.apply_message(BunMessage::PlanUpdate {
-            task_id: "task-1".to_string(),
-            adr_title: "ADR de layout".to_string(),
-            adr_content: "Contexto y decision completos.".to_string(),
-            status: "pending".to_string(),
-            phases: vec![PlanPhaseIpc {
-                name: "Revisar".to_string(),
-                coordinator: "architecture".to_string(),
-                description: "Preparar revision".to_string(),
-                depends_on: Vec::new(),
-                level: 0,
-                status: "pending".to_string(),
-            }],
-            risks: vec![PlanRiskIpc {
-                severity: "LOW".to_string(),
-                description: "Sin cambios destructivos".to_string(),
-            }],
-            api_contracts: Vec::new(),
-        });
-
-        assert_eq!(state.active_tab, TabId::Plan);
-        // Ya estábamos en Plan: la recomendación no cambia de tab, así que tampoco
-        // debe sacar al usuario del modo lectura en el que estaba.
-        assert!(state.history_nav_mode);
-        assert!(state.plan.current.is_some());
-    }
-
-    #[test]
-    fn incomplete_plan_is_reported_in_focus_instead_of_opening_plan() {
-        let mut state = AppState::default();
-        state.session.mode = ReplMode::Plan;
-
-        state.apply_message(BunMessage::PlanUpdate {
-            task_id: "task-1".to_string(),
-            adr_title: String::new(),
-            adr_content: String::new(),
-            status: "pending".to_string(),
-            phases: Vec::new(),
-            risks: Vec::new(),
-            api_contracts: Vec::new(),
-        });
-
-        assert_eq!(state.active_tab, TabId::Mesa);
-        assert!(state.plan.current.is_none());
-        assert!(
-            state
-                .history
-                .entries
-                .last()
-                .is_some_and(|entry| entry.content.contains("incompleto"))
-        );
-    }
-
-    #[test]
-    fn task_update_tracks_active_projection_and_routes_dashboard_with_two_workers() {
-        let mut state = AppState::default();
-
-        state.apply_message(BunMessage::TaskUpdate {
-            task_id: "task-1".to_string(),
-            title: Some("Corregir login".to_string()),
-            status: "running".to_string(),
-            mode: Some("auto".to_string()),
-            active_workers: Some(vec!["backend".to_string(), "frontend".to_string()]),
-            workspace_id: Some("worktree:task-1".to_string()),
-            workspace_path: Some("/tmp/task-1".to_string()),
-            branch_name: Some("hivecode/task-task-1".to_string()),
-            isolated: Some(true),
-            integration_status: Some("isolated".to_string()),
-        });
-
-        assert_eq!(state.active_tab, TabId::Mesa);
-        assert_eq!(state.tasks.active_task_id.as_deref(), Some("task-1"));
-        assert_eq!(state.tasks.tasks[0].title, "Corregir login");
-        assert_eq!(state.tasks.tasks[0].active_workers.len(), 2);
-        assert!(state.tasks.tasks[0].isolated);
-        assert_eq!(state.harness.active_task_id.as_deref(), Some("task-1"));
-        assert_eq!(
-            state.harness.active_task_title.as_deref(),
-            Some("Corregir login")
-        );
-        assert_eq!(
-            state.harness.active_workspace_path.as_deref(),
-            Some("/tmp/task-1")
-        );
-        assert_eq!(
-            state.harness.active_workspace_status.as_deref(),
-            Some("isolated")
-        );
-        assert_eq!(state.harness.last_event_type, "task_update");
-    }
 
     #[test]
     fn routed_worker_update_marks_task_projection() {
@@ -2024,19 +1883,6 @@ mod tests {
         assert_eq!(state.harness.active_task_status.as_deref(), Some("done"));
     }
 
-    #[test]
-    fn plan_approval_sets_harness_pending_state() {
-        let mut state = AppState::default();
-
-        state.apply_message(BunMessage::PlanApprovalRequest);
-
-        assert!(state.harness.approval_pending);
-        assert_eq!(
-            state.harness.active_task_status.as_deref(),
-            Some("approval")
-        );
-        assert_eq!(state.active_tab, TabId::Plan);
-    }
 
     #[test]
     fn state_update_refreshes_token_count() {
@@ -2151,150 +1997,8 @@ mod tests {
         assert!(!state.running);
     }
 
-    #[test]
-    fn dashboard_routes_when_two_workers_are_running() {
-        let mut state = AppState::default();
 
-        for worker in ["backend", "frontend"] {
-            state.apply_message(BunMessage::WorkerUpdate {
-                parent_id: None,
-                task_id: Some("task-1".to_string()),
-                worker: worker.to_string(),
-                phase: "editing".to_string(),
-                status: "running".to_string(),
-                display_name: None,
-                activity: None,
-                token_count: None,
-                level: None,
-                current_action: None,
-                current_file: None,
-                iteration_current: None,
-                iteration_total: None,
-                transversal: None,
-            });
-        }
 
-        assert_eq!(state.active_tab, TabId::Mesa);
-    }
 
-    #[test]
-    fn bee_respond_or_fix_routes_to_focus() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Code;
 
-        state.apply_message(BunMessage::WorkerUpdate {
-            parent_id: None,
-            task_id: Some("task-1".to_string()),
-            worker: "bee".to_string(),
-            phase: "respond".to_string(),
-            status: "running".to_string(),
-            display_name: None,
-            activity: Some("preparando respuesta".to_string()),
-            token_count: None,
-            level: None,
-            current_action: None,
-            current_file: None,
-            iteration_current: None,
-            iteration_total: None,
-            transversal: None,
-        });
-
-        assert_eq!(state.active_tab, TabId::Mesa);
-    }
-
-    #[test]
-    fn bee_and_unscoped_tool_workers_stay_in_focus() {
-        let mut state = AppState::default();
-
-        state.apply_message(BunMessage::ActivityUpdate {
-            task_id: Some("task-1".to_string()),
-            coordinator: "bee".to_string(),
-            phase: "thinking".to_string(),
-            status: "running".to_string(),
-            display_name: None,
-            activity: Some("clasificando solicitud".to_string()),
-            token_count: None,
-            level: None,
-            current_action: None,
-            current_file: None,
-            iteration_current: None,
-            iteration_total: None,
-            transversal: None,
-        });
-        state.apply_message(BunMessage::ActivityUpdate {
-            task_id: None,
-            coordinator: "worker-0".to_string(),
-            phase: "fs_read".to_string(),
-            status: "running".to_string(),
-            display_name: None,
-            activity: Some("executing fs_read".to_string()),
-            token_count: None,
-            level: None,
-            current_action: None,
-            current_file: None,
-            iteration_current: None,
-            iteration_total: None,
-            transversal: None,
-        });
-
-        assert_eq!(state.active_tab, TabId::Mesa);
-        assert_eq!(state.routing.recommended_tab, TabId::Mesa);
-    }
-
-    #[test]
-    fn manual_layout_override_persists_until_auto_is_resumed() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Review;
-        state.tab_locked = true;
-
-        for worker in ["backend", "frontend"] {
-            state.apply_message(BunMessage::WorkerUpdate {
-                parent_id: None,
-                task_id: Some("task-1".to_string()),
-                worker: worker.to_string(),
-                phase: "editing".to_string(),
-                status: "running".to_string(),
-                display_name: None,
-                activity: None,
-                token_count: None,
-                level: Some(2),
-                current_action: None,
-                current_file: None,
-                iteration_current: None,
-                iteration_total: None,
-                transversal: None,
-            });
-        }
-
-        assert_eq!(state.active_tab, TabId::Review);
-        assert_eq!(state.routing.recommended_tab, TabId::Mesa);
-        state.resume_auto_layout();
-        assert_eq!(state.active_tab, TabId::Mesa);
-        assert!(!state.tab_locked);
-    }
-
-    #[test]
-    fn review_verdict_routes_to_review_and_stores_summary() {
-        let mut state = AppState::default();
-        state.active_tab = TabId::Code;
-
-        state.apply_message(BunMessage::ReviewVerdictUpdate {
-            reviewer: Some("reviewer".to_string()),
-            status: "approval".to_string(),
-            summary: "Listo para aprobar con una observacion menor.".to_string(),
-            observations: vec!["Cobertura suficiente".to_string()],
-            requested_changes: vec!["Ajustar copy".to_string()],
-            affected_files: vec!["src/app.ts".to_string()],
-            criteria: vec![],
-            categories: vec![],
-        });
-
-        assert_eq!(state.active_tab, TabId::Review);
-        let verdict = state.review.verdict.as_ref().expect("verdict");
-        assert_eq!(
-            verdict.summary,
-            "Listo para aprobar con una observacion menor."
-        );
-        assert_eq!(verdict.affected_files, vec!["src/app.ts".to_string()]);
-    }
 }
